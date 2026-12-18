@@ -22,6 +22,9 @@ struct Cx<'a> {
     globals: &'a HashMap<String, &'a TopDef>,
     /// The scope's `date round up` or `date round down`, if any.
     rounding: Option<Rounding>,
+    /// The type arguments (`::<(), _>`) for the polymorphic call being
+    /// generated, set by [`polymorphic_call`] and taken by the call.
+    pinned: std::cell::Cell<Option<TokenStream>>,
 }
 
 impl Cx<'_> {
@@ -60,7 +63,7 @@ fn rust_type(ty: &Type) -> TokenStream {
         Type::Boolean => quote!(bool),
         Type::Date => quote!(#rt::Date),
         Type::Duration => quote!(#rt::Duration),
-        Type::Named(name) => quote!(#name),
+        Type::Named(name) => crate::builtins::type_path(&name.to_string()).unwrap_or_else(|| quote!(#name)),
         Type::Tuple(types) => {
             let types = types.iter().map(rust_type);
             quote!((#(#types),*))
@@ -78,6 +81,7 @@ fn rust_type(ty: &Type) -> TokenStream {
             let result = rust_type(result);
             quote!(#rt::Func<#argument, #result>)
         }
+        Type::Var(name) => quote!(#name),
     }
 }
 
@@ -288,7 +292,21 @@ pub fn generate(mut program: Program) -> Result<TokenStream> {
             }
         }
     }
-    let mut types = Types::new(&structs.iter().collect::<Vec<_>>(), &enumerations.iter().collect::<Vec<_>>())?;
+    // A top-level definition named like a scope's function, such as `assert`
+    // next to scope `Assert`, gets another Rust name (Catala's backends
+    // rename too).
+    for t in &mut topdefs[..own_topdefs] {
+        if decls.iter().any(|d| snake_case(&d.name) == t.name) {
+            t.rust_name = format_ident!("{}_", t.name, span = t.name.span());
+        }
+    }
+    check_no_type_vars(&structs, &enumerations, &decls)?;
+    let stdlib_enums = crate::builtins::enum_decls();
+    let stdlib_structs = crate::builtins::struct_decls();
+    let mut types = Types::new(
+        &structs.iter().chain(&stdlib_structs).collect::<Vec<_>>(),
+        &enumerations.iter().chain(&stdlib_enums).collect::<Vec<_>>(),
+    )?;
     types.globals = topdefs.iter().map(|t| (t.name.to_string(), t.ty.clone())).collect();
     types.scope_outputs = decls
         .iter()
@@ -355,16 +373,6 @@ pub fn generate(mut program: Program) -> Result<TokenStream> {
             }
         }
     }
-    for t in &topdefs[..own_topdefs] {
-        if let Some(decl) = decls.iter().find(|d| snake_case(&d.name) == t.name) {
-            let mut err = Error::new(
-                t.name.span(),
-                format!("`{}` is also the name of the function that computes scope `{}`", t.name, decl.name),
-            );
-            err.combine(Error::new(decl.name.span(), "scope declared here"));
-            return Err(err);
-        }
-    }
     check_scope_cycles(&decls, &blocks)?;
     check_topdef_cycles(&topdefs[..own_topdefs])?;
     for t in &topdefs[..own_topdefs] {
@@ -425,6 +433,21 @@ fn check_topdef_cycles(topdefs: &[TopDef]) -> Result<()> {
     Ok(())
 }
 
+/// `anything` types are only for top-level definitions: a structure, an
+/// enumeration or a scope variable has one type.
+fn check_no_type_vars(structs: &[StructDecl], enumerations: &[EnumDecl], decls: &[ScopeDecl]) -> Result<()> {
+    let fields = structs.iter().flat_map(|s| s.fields.iter().map(|(_, t)| t));
+    let cases = enumerations.iter().flat_map(|e| e.cases.iter().filter_map(|(_, t)| t.as_ref()));
+    let vars = decls.iter().flat_map(|d| d.vars.iter().map(|v| &v.ty));
+    match fields.chain(cases).chain(vars).find_map(|t| t.first_var()) {
+        Some(var) => Err(Error::new(
+            var.span(),
+            "`anything` types are only allowed in the declaration of a top-level definition",
+        )),
+        None => Ok(()),
+    }
+}
+
 /// A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
 /// for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
 fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globals: &HashMap<String, &TopDef>) -> Result<TokenStream> {
@@ -437,10 +460,20 @@ fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globa
     let vars = HashMap::new();
     let subs = HashMap::new();
     // Top-level definitions have no rounding mode, as in Catala.
-    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding: None };
+    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding: None, pinned: Default::default() };
     let docs = docs_attr(&t.docs);
-    let name = &t.name;
+    let name = &t.rust_name;
     let body = expr(&t.body, &cx, &param_locals(&t.ty))?;
+    let mut vars = Vec::new();
+    t.ty.vars(&mut vars);
+    // Each `anything of type t` is a generic parameter. Values of type `t`
+    // can be copied and kept in functions, and nothing else: as in Catala,
+    // `=`, `<` and arithmetic on them do not typecheck.
+    let generics = if vars.is_empty() {
+        quote!()
+    } else {
+        quote!(<#(#vars: ::core::clone::Clone + 'static),*>)
+    };
     let (params, result) = match t.ty.as_function() {
         Some((params, result)) => {
             let params = params.iter().map(|(name, ty)| {
@@ -453,18 +486,119 @@ fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globa
     };
     Ok(quote! {
         #docs
-        #[allow(unused_variables, unreachable_code, unreachable_patterns, non_snake_case, clippy::redundant_clone, clippy::diverging_sub_expression, clippy::disallowed_names, clippy::question_mark)]
-        pub fn #name(#params) -> ::core::result::Result<#result, #rt::Error> {
+        #[allow(unused_variables, unreachable_code, unreachable_patterns, non_snake_case, clippy::redundant_clone, clippy::diverging_sub_expression, clippy::disallowed_names, clippy::question_mark, non_camel_case_types)]
+        pub fn #name #generics (#params) -> ::core::result::Result<#result, #rt::Error> {
             ::core::result::Result::Ok(#body)
         }
     })
+}
+
+/// The parts of a value that the rest of the program never reads.
+enum Unused {
+    /// No part is known to be unused.
+    None,
+    /// The whole value.
+    All,
+    /// These components of a tuple (from 1).
+    Components(Vec<usize>),
+    /// Every component of a tuple but this one (from 1).
+    AllBut(usize),
+}
+
+impl Unused {
+    fn component(&self, i: usize) -> bool {
+        match self {
+            Unused::None => false,
+            Unused::All => true,
+            Unused::Components(c) => c.contains(&i),
+            Unused::AllBut(j) => i != *j,
+        }
+    }
+}
+
+/// How `body` reads the value a `let` binds: not at all, only some of its
+/// tuple components (`x.2`), or wholly. Conservative: a name that `body`
+/// binds again counts as read.
+fn unused_components(binder: &Binder, body: &Expr) -> Unused {
+    match binder {
+        Binder::One(x) => {
+            let mut indices = Vec::new();
+            if !only_indexed(body, x, &mut indices) {
+                return Unused::None;
+            }
+            if indices.is_empty() {
+                return Unused::All;
+            }
+            // Components are counted from 1; the tuple's size is not known
+            // here, so list the unused ones up to a bound the caller checks.
+            Unused::Components((1..=64).filter(|i| !indices.contains(i)).collect())
+        }
+        Binder::Tuple(names) => Unused::Components(
+            names.iter().enumerate().filter(|(_, n)| !mentions(body, n)).map(|(i, _)| i + 1).collect(),
+        ),
+    }
+}
+
+/// Whether every occurrence of `x` in `e` is `x.i`, collecting the `i`s.
+fn only_indexed(e: &Expr, x: &Ident, indices: &mut Vec<usize>) -> bool {
+    match e {
+        Expr::TupleIndex(base, i, _) if matches!(base.as_ref(), Expr::Var(v) if v == x) => {
+            indices.push(*i);
+            true
+        }
+        Expr::Var(v) => v != x,
+        _ => e.children().into_iter().all(|c| only_indexed(c, x, indices)),
+    }
+}
+
+fn mentions(e: &Expr, x: &Ident) -> bool {
+    match e {
+        Expr::Var(v) => v == x,
+        _ => e.children().into_iter().any(|c| mentions(c, x)),
+    }
+}
+
+/// A call to a polymorphic top-level function whose result is partly
+/// unused, generated with its type arguments: `()` for each type variable
+/// that only the unused parts of the result mention, which nothing could
+/// otherwise determine, and `_` for the others. `None` when `e` is no such
+/// call.
+fn polymorphic_call(e: &Expr, unused: &Unused, cx: &Cx, locals: &[Local]) -> Option<Result<TokenStream>> {
+    let Expr::Call(function, _, _) = e else { return None };
+    let Expr::Var(name) = function.as_ref() else { return None };
+    let global = cx.global(name, locals)?;
+    let (params, result) = global.ty.as_function()?;
+    let mut all = Vec::new();
+    global.ty.vars(&mut all);
+    if all.is_empty() || matches!(unused, Unused::None) {
+        return None;
+    }
+    let mut determined = Vec::new();
+    params.iter().for_each(|(_, t)| t.vars(&mut determined));
+    match result {
+        Type::Tuple(items) => {
+            for (i, item) in items.iter().enumerate() {
+                if !unused.component(i + 1) {
+                    item.vars(&mut determined);
+                }
+            }
+        }
+        other if !matches!(unused, Unused::All) => other.vars(&mut determined),
+        _ => {}
+    }
+    if all.iter().all(|v| determined.contains(v)) {
+        return None;
+    }
+    let args = all.iter().map(|v| if determined.contains(v) { quote!(_) } else { quote!(()) });
+    cx.pinned.set(Some(quote!(::<#(#args),*>)));
+    Some(expr(e, cx, locals))
 }
 
 /// A top-level definition used as a value: the constant's value, or the
 /// function as a `Func`.
 fn global_value(t: &TopDef) -> TokenStream {
     let rt = rt();
-    let name = &t.name;
+    let name = &t.rust_name;
     match t.ty.as_function() {
         None => quote! {
             (match self::#name() {
@@ -550,6 +684,7 @@ fn structure(s: &StructDecl) -> TokenStream {
     quote! {
         #docs
         #[derive(Clone, Debug, PartialEq)]
+        #[allow(non_camel_case_types)]
         pub struct #name { #(#fields,)* }
     }
 }
@@ -743,7 +878,7 @@ fn scope(
     let subs: HashMap<String, (&SubScope, &ScopeDecl)> =
         decl.subscopes.iter().map(|s| (s.name.to_string(), (s, scopes[&s.scope.to_string()]))).collect();
     let rounding = scope_rounding(blocks)?;
-    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding };
+    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding, pinned: Default::default() };
 
     // Definitions grouped by variable, in source order. Inputs of a
     // sub-scope `s` are grouped under `s.x`.
@@ -837,24 +972,17 @@ fn scope(
     }
 
     // Variables computed inside the scope. A variable with no definition is
-    // accepted only where Catala would not always fail on it: a context
-    // variable (the caller may supply it), a condition (false by default) or
-    // an internal variable that nothing reads (Catala only warns).
-    // Sub-scopes are always called, as Catala does.
+    // computed when it is an output or something reads it: as in Catala,
+    // computing it is then an error (`NoDefinitionApplies`) unless it is a
+    // context variable the caller supplies or a condition (false by
+    // default). Catala only warns about it at compile time, and runs the
+    // program's other scopes. An internal variable that nothing reads is
+    // not computed. Sub-scopes are always called, as Catala does.
     let mut computed: Vec<Node> = Vec::new();
     for var in decl.vars.iter().filter(|v| v.kind != VarKind::Input) {
         let name = var.name.to_string();
         let defined = by_var.contains_key(&name);
         if defined || var.context || var.condition || var.kind == VarKind::Output || reads_anywhere.contains(&name) {
-            if !defined && !var.context && !var.condition {
-                return Err(Error::new(
-                    var.name.span(),
-                    format!(
-                        "`{}` is declared in scope `{}` but never defined, so computing the scope would always fail",
-                        var.display(), decl.name
-                    ),
-                ));
-            }
             computed.push(Node::Var(var));
         }
     }
@@ -1462,7 +1590,11 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         }
         Expr::Let(binder, value, body) => {
             let ty = cx.types.static_type(value, cx.vars, locals);
-            let value = expr(value, cx, locals)?;
+            let unused = unused_components(binder, body);
+            let value = match polymorphic_call(value, &unused, cx, locals) {
+                Some(call) => call?,
+                None => expr(value, cx, locals)?,
+            };
             let mut inner = locals.to_vec();
             inner.extend(binder_locals(binder, ty));
             let body = expr(body, cx, &inner)?;
@@ -1477,7 +1609,8 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::StructLit(name, fields) => {
             let values = fields.iter().map(|(_, e)| expr(e, cx, locals)).collect::<Result<Vec<_>>>()?;
             let names = fields.iter().map(|(f, _)| f);
-            quote!(#name { #(#names: #values,)* })
+            let path = crate::builtins::type_path(&name.to_string()).unwrap_or_else(|| quote!(#name));
+            quote!(#path { #(#names: #values,)* })
         }
         Expr::ScopeCall(scope, args, span) => scope_call(scope, args, *span, cx, locals)?,
         Expr::Neg(inner, span) => {
@@ -1523,13 +1656,17 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             quote_spanned!(*span=> (#(#items),*))
         }
         Expr::TupleIndex(base, index, span) => {
-            let base = expr(base, cx, locals)?;
+            let others = Unused::AllBut(*index);
+            let base = match polymorphic_call(base, &others, cx, locals) {
+                Some(call) => call?,
+                None => expr(base, cx, locals)?,
+            };
             let index = syn::Index { index: (*index - 1) as u32, span: *span };
             quote!((#base).#index)
         }
         Expr::Constructor(c, content) => {
             let (decl, index) = cx.types.resolve(c)?;
-            let enumeration = &decl.name;
+            let enumeration = enums::path(decl);
             let (case, payload) = &decl.cases[index];
             let case = Ident::new(&case.to_string(), c.case.span());
             if decl.builtin {
@@ -1604,6 +1741,7 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             builtin_call(module, name, args, *span, cx, locals)?
         }
         Expr::Call(function, args, span) => {
+            let pinned = cx.pinned.take();
             // Like Catala, a function of several parameters may be given one
             // tuple of its arguments.
             let mut arity = args.len();
@@ -1623,7 +1761,9 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let args = args.iter().map(|a| expr(a, cx, locals)).collect::<Result<Vec<_>>>()?;
             // A top-level function is called directly.
             if let Expr::Var(name) = function.as_ref() {
-                if cx.global(name, locals).is_some_and(|t| t.ty.as_function().is_some()) {
+                if let Some(t) = cx.global(name, locals).filter(|t| t.ty.as_function().is_some()) {
+                    let rust_name = &t.rust_name;
+                    let name = quote!(#rust_name #pinned);
                     if args.len() == 1 && arity > 1 {
                         let tuple = &args[0];
                         let names: Vec<Ident> = (0..arity).map(|i| format_ident!("arg{i}", span = proc_macro2::Span::mixed_site())).collect();

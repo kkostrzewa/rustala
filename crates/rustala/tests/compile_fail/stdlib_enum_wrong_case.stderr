@@ -1,0 +1,5 @@
+error: Enum Date.Month does not contain case Monday.
+ --> tests/compile_fail/stdlib_enum_wrong_case.rs:7:36
+  |
+7 |     definition m equals Date.Month.Monday
+  |                                    ^^^^^^

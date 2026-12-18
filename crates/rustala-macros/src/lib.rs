@@ -11,7 +11,8 @@
 //! with `depends on` and called with `f of x`; and top-level definitions
 //! (`declaration x content t equals e`); and dates and durations, with
 //! `date round up`/`down` and the standard library's `Date` functions; and
-//! `assertion`; and lists. The README lists the
+//! `assertion`; and lists; and polymorphic top-level definitions
+//! (`anything of type t`). The README lists the
 //! whole subset.
 //!
 //! Generated code refers to `::rustala::runtime`, so use the macro through
@@ -29,6 +30,7 @@ use proc_macro::TokenStream;
 
 #[proc_macro]
 pub fn rustala(input: TokenStream) -> TokenStream {
+    builtins::record_declared_types(proc_macro2::TokenStream::from(input.clone()));
     let tokens = proc_macro2::TokenStream::from(input.clone());
     let mut program = syn::parse_macro_input!(input as ast::Program);
     if let Some(module) = &program.missing {

@@ -1,10 +1,9 @@
-// `Date.day_of_week` needs the `Date.Day_of_week` enumeration, which
-// rustala does not have yet.
+// Catala's standard library has no `Date.week_number`.
 rustala::rustala! {
   declaration scope A:
     output d content integer
 
   scope A:
-    definition d equals Date.day_of_week of |2024-01-01|
+    definition d equals Date.week_number of |2024-01-01|
 }
 fn main() {}

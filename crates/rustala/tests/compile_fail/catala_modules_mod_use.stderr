@@ -3,11 +3,3 @@ error: Type Mod_def1.E is private and cannot be used here: module Mod_def1 decla
    |
 30 |         output x content Mod_def.E
    |                                  ^
-
-warning: type `Mod_def` should have an upper camel case name
-  --> tests/compile_fail/catala_modules_mod_use.rs:12:29
-   |
-12 |       declaration structure Mod_def:
-   |                             ^^^^^^^ help: convert the identifier to upper camel case: `ModDef`
-   |
-   = note: `#[warn(non_camel_case_types)]` (part of `#[warn(nonstandard_style)]`) on by default

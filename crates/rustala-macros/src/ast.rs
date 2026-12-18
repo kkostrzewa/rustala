@@ -47,6 +47,9 @@ pub enum Item {
 pub struct TopDef {
     pub docs: Vec<String>,
     pub name: Ident,
+    /// The generated function's name: `name`, or `name_` when a scope's
+    /// function already has that name.
+    pub rust_name: Ident,
     pub ty: Type,
     pub body: Expr,
     /// `declaration x content t` without `equals`: the definition comes
@@ -91,6 +94,9 @@ pub enum Type {
     /// `content R depends on x content A, y content B`: the parameters with
     /// their names, and the result.
     Function(Vec<(Ident, Type)>, Box<Type>),
+    /// `anything of type t`, a type variable of a top-level definition. A
+    /// bare `anything` is a variable of its own, named `anything_<n>`.
+    Var(Ident),
 }
 
 impl Type {
@@ -100,6 +106,31 @@ impl Type {
             Type::Function(params, result) => Some((params, result)),
             _ => None,
         }
+    }
+
+    /// The type variables in this type, each once, in order of appearance.
+    pub fn vars<'a>(&'a self, out: &mut Vec<&'a Ident>) {
+        match self {
+            Type::Var(name) => {
+                if !out.contains(&name) {
+                    out.push(name)
+                }
+            }
+            Type::Tuple(types) => types.iter().for_each(|t| t.vars(out)),
+            Type::List(t) | Type::Optional(t) => t.vars(out),
+            Type::Function(params, result) => {
+                params.iter().for_each(|(_, t)| t.vars(out));
+                result.vars(out)
+            }
+            _ => {}
+        }
+    }
+
+    /// The first type variable in this type, if any.
+    pub fn first_var(&self) -> Option<&Ident> {
+        let mut vars = Vec::new();
+        self.vars(&mut vars);
+        vars.first().copied()
     }
 }
 
@@ -115,6 +146,7 @@ impl PartialEq for Type {
             (Type::Named(a), Type::Named(b)) => a == b,
             (Type::Tuple(a), Type::Tuple(b)) => a == b,
             (Type::List(a), Type::List(b)) | (Type::Optional(a), Type::Optional(b)) => a == b,
+            (Type::Var(a), Type::Var(b)) => a == b,
             (Type::Function(a, r), Type::Function(b, s)) => {
                 r == s && a.len() == b.len() && a.iter().zip(b).all(|((_, x), (_, y))| x == y)
             }
@@ -132,7 +164,9 @@ impl std::fmt::Display for Type {
             Type::Boolean => write!(f, "boolean"),
             Type::Date => write!(f, "date"),
             Type::Duration => write!(f, "duration"),
-            Type::Named(name) => write!(f, "{name}"),
+            Type::Named(name) => write!(f, "{}", crate::builtins::display_name(&name.to_string())),
+            Type::Var(name) if name.to_string().starts_with("anything_") => write!(f, "anything"),
+            Type::Var(name) => write!(f, "anything of type {name}"),
             Type::List(t) => write!(f, "list of {t}"),
             Type::Optional(t) => write!(f, "optional of {t}"),
             Type::Tuple(types) if types.is_empty() => write!(f, "unit"),
@@ -494,7 +528,7 @@ impl Expr {
         }
     }
 
-    fn children(&self) -> Vec<&Expr> {
+    pub fn children(&self) -> Vec<&Expr> {
         match self {
             Expr::Integer(..)
             | Expr::Decimal(..)
