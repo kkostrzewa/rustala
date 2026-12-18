@@ -25,6 +25,9 @@ struct Cx<'a> {
     /// The type arguments (`::<(), _>`) for the polymorphic call being
     /// generated, set by [`polymorphic_call`] and taken by the call.
     pinned: std::cell::Cell<Option<TokenStream>>,
+    /// Set while generating the value of an unused `let` whose `Absent`s
+    /// nothing constrains: they become `None::<()>`.
+    unit_absent: std::cell::Cell<bool>,
 }
 
 impl Cx<'_> {
@@ -467,7 +470,7 @@ fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globa
     let vars = HashMap::new();
     let subs = HashMap::new();
     // Top-level definitions have no rounding mode, as in Catala.
-    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding: None, pinned: Default::default() };
+    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding: None, pinned: Default::default(), unit_absent: Default::default() };
     let docs = docs_attr(&t.docs);
     let name = &t.rust_name;
     let body = expr(&t.body, &cx, &param_locals(&t.ty))?;
@@ -556,6 +559,31 @@ fn only_indexed(e: &Expr, x: &Ident, indices: &mut Vec<usize>) -> bool {
         Expr::Var(v) => v != x,
         _ => e.children().into_iter().all(|c| only_indexed(c, x, indices)),
     }
+}
+
+/// Whether `e` holds an `Absent` whose option type nothing can fix: `e`
+/// has no `Present` and names no variable of the scope or program, so its
+/// value's type comes from its literals alone.
+fn only_free_absents(e: &Expr, cx: &Cx, locals: &[Local]) -> bool {
+    fn walk(e: &Expr, cx: &Cx, locals: &[Local], absent: &mut bool) -> bool {
+        match e {
+            Expr::Constructor(c, content) => match cx.types.resolve(c) {
+                Ok((decl, 0)) if decl.builtin => {
+                    *absent = true;
+                    true
+                }
+                Ok((decl, _)) if decl.builtin => false,
+                _ => content.as_deref().is_none_or(|e| walk(e, cx, locals, absent)),
+            },
+            Expr::Var(v) => {
+                let name = v.to_string();
+                !cx.vars.contains_key(&name) && !cx.globals.contains_key(&name) && !locals.iter().any(|l| l.name == *v)
+            }
+            _ => e.children().into_iter().all(|c| walk(c, cx, locals, absent)),
+        }
+    }
+    let mut absent = false;
+    walk(e, cx, locals, &mut absent) && absent
 }
 
 fn mentions(e: &Expr, x: &Ident) -> bool {
@@ -1006,7 +1034,7 @@ fn scope(
     let subs: HashMap<String, (&SubScope, &ScopeDecl)> =
         decl.subscopes.iter().map(|s| (s.name.to_string(), (s, scopes[&s.scope.to_string()]))).collect();
     let rounding = scope_rounding(blocks)?;
-    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding, pinned: Default::default() };
+    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding, pinned: Default::default(), unit_absent: Default::default() };
 
     // Definitions grouped by variable, in source order. Inputs of a
     // sub-scope `s` are grouped under `s.x`.
@@ -1737,10 +1765,14 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::Let(binder, value, body) => {
             let ty = cx.types.static_type(value, cx.vars, locals);
             let unused = unused_components(binder, body);
+            let unconstrained = matches!(unused, Unused::All) && ty.is_none() && only_free_absents(value, cx, locals);
+            cx.unit_absent.set(unconstrained);
             let value = match polymorphic_call(value, &unused, cx, locals) {
-                Some(call) => call?,
-                None => expr(value, cx, locals)?,
+                Some(call) => call,
+                None => expr(value, cx, locals),
             };
+            cx.unit_absent.set(false);
+            let value = value?;
             let mut inner = locals.to_vec();
             inner.extend(binder_locals(binder, ty));
             let body = expr(body, cx, &inner)?;
@@ -1817,6 +1849,7 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let case = Ident::new(&case.to_string(), c.case.span());
             if decl.builtin {
                 return match (index, content) {
+                    (0, None) if cx.unit_absent.get() => Ok(quote_spanned!(c.case.span()=> ::core::option::Option::<()>::None)),
                     (0, None) => Ok(quote_spanned!(c.case.span()=> ::core::option::Option::None)),
                     (0, Some(_)) => Err(Error::new(c.case.span(), "the constructor Absent has no content")),
                     (_, Some(content)) => {
@@ -1868,7 +1901,16 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let alternatives = enums::resolve_alternatives(cx.types, patterns, None)?;
             let ty = cx.types.static_type(scrutinee, cx.vars, locals);
             enums::check_scrutinee(ty.clone(), alternatives[0].decl, scrutinee_span(scrutinee).unwrap_or(*span))?;
-            let scrutinee = expr(scrutinee, cx, locals)?;
+            // A bare `Absent` tested without a condition never leaves this
+            // expression, so nothing fixes its option type: Rust needs one.
+            let bare_absent = condition.is_none()
+                && matches!(scrutinee.as_ref(), Expr::Constructor(c, None)
+                    if matches!(cx.types.resolve(c), Ok((decl, 0)) if decl.builtin));
+            let scrutinee = if bare_absent {
+                quote!(::core::option::Option::<()>::None)
+            } else {
+                expr(scrutinee, cx, locals)?
+            };
             let then = match condition {
                 Some(condition) => {
                     let mut inner = locals.to_vec();
