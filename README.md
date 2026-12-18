@@ -90,7 +90,9 @@ construct for construct.
   nearest cent, or an `integer`) and `round of e` (of a `decimal` or `money`,
   to the nearest whole number; all roundings take halves away from zero),
   typed operators such as `+!`, `*$`, `<=^` and `-@` (the mark is accepted and
-  Rust checks the types), structures `S { -- a: e -- b: e }`, and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`,
+  Rust checks the types), `a xor b`, structures `S { -- a: e -- b: e }`,
+  `s but replace { -- a: e }`, `s.S.a` (the field `a` of `s`, a structure
+  `S`), and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`,
   `|2019-01-31|`, `3 year`, `2 month`, `5 day`
 - Dates and durations: `date + duration`, `date - duration`, `date - date`
   (in days), `duration + duration`, `duration - duration`, `-duration`,
@@ -263,6 +265,9 @@ Everything inside a `rustala!` block is Catala syntax except:
 | Markdown prose and ` ```catala ` fences | `///` and `//!` doc comments | Backticks are not Rust tokens |
 | `# comment` | `// comment` | Apostrophes and quotes in comments break Rust's tokenizer |
 | `100 €` | to be decided | `€` is not a Rust token |
+
+As in Catala, `and`, `or` and `xor` have the same precedence, so mixing them
+needs parentheses: `a and b or c` is rejected, `(a and b) or c` is not.
 
 `$20,000.50` reaches the macro as `$`, `20`, `,`, `000.50`. A comma with no
 space on either side, followed by exactly three digits, is read as a
