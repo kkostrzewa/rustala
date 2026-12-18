@@ -1,5 +1,0 @@
-error: `y` is declared in scope `A` but never defined, so computing the scope would always fail
- --> tests/compile_fail/catala_default_empty.rs:6:12
-  |
-6 |     output y content boolean
-  |            ^

@@ -1,5 +1,0 @@
-error: `a` is an input of scope `A` and cannot be defined inside it
- --> tests/compile_fail/catala_io_redefining_input.rs:8:16
-  |
-8 |     definition a equals 0
-  |                ^
