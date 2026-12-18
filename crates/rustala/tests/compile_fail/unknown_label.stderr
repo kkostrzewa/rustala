@@ -1,0 +1,5 @@
+error: no definition has the label `nowhere`
+ --> tests/compile_fail/unknown_label.rs:6:15
+  |
+6 |     exception nowhere definition x equals 2
+  |               ^^^^^^^

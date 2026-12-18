@@ -1,0 +1,5 @@
+error: `x` is declared in scope `S` but never defined
+ --> tests/compile_fail/never_defined.rs:3:12
+  |
+3 |     output x content integer
+  |            ^

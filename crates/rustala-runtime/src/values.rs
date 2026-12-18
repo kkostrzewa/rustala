@@ -4,7 +4,7 @@
 //! explicit rounding modes; copy them from the Catala reference, not from here.
 
 use std::fmt;
-use std::ops::{Add, Mul, Neg, Sub};
+use std::ops::{Add, Div, Mul, Neg, Sub};
 use std::str::FromStr;
 
 use num_bigint::BigInt;
@@ -103,7 +103,7 @@ impl fmt::Display for Money {
         let cents = &abs % 100u32;
         let mut grouped = String::new();
         for (i, c) in units.chars().enumerate() {
-            if i > 0 && (units.len() - i) % 3 == 0 {
+            if i > 0 && (units.len() - i).is_multiple_of(3) {
                 grouped.push(',');
             }
             grouped.push(c);
@@ -148,6 +148,46 @@ impl Mul<&Money> for &Decimal {
     type Output = Money;
     fn mul(self, rhs: &Money) -> Money {
         rhs * self
+    }
+}
+
+macro_rules! decimal_op {
+    ($trait:ident, $method:ident, $op:tt) => {
+        impl $trait for &Decimal {
+            type Output = Decimal;
+            fn $method(self, rhs: &Decimal) -> Decimal {
+                Decimal(&self.0 $op &rhs.0)
+            }
+        }
+    };
+}
+
+decimal_op!(Add, add, +);
+decimal_op!(Sub, sub, -);
+decimal_op!(Mul, mul, *);
+
+/// TODO: Catala reports division by zero as an error; this panics.
+impl Div for &Decimal {
+    type Output = Decimal;
+    fn div(self, rhs: &Decimal) -> Decimal {
+        Decimal(&self.0 / &rhs.0)
+    }
+}
+
+impl Neg for &Decimal {
+    type Output = Decimal;
+    fn neg(self) -> Decimal {
+        Decimal(-&self.0)
+    }
+}
+
+/// `money / money` is a decimal.
+///
+/// TODO: Catala reports division by zero as an error; this panics.
+impl Div for &Money {
+    type Output = Decimal;
+    fn div(self, rhs: &Money) -> Decimal {
+        Decimal(BigRational::new(self.cents.clone(), rhs.cents.clone()))
     }
 }
 

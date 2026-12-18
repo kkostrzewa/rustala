@@ -8,3 +8,6 @@ license.workspace = true
 [dependencies]
 rustala-runtime = { path = "../rustala-runtime" }
 rustala-macros = { path = "../rustala-macros" }
+
+[dev-dependencies]
+trybuild = "1"

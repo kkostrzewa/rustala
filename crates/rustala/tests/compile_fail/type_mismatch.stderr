@@ -1,0 +1,17 @@
+error[E0277]: cannot multiply `&num_bigint::bigint::BigInt` by `&Decimal`
+ --> tests/compile_fail/type_mismatch.rs:6:27
+  |
+6 |     definition x equals i * 30%
+  |                           ^ no implementation for `&num_bigint::bigint::BigInt * &Decimal`
+  |
+  = help: the trait `Mul<&Decimal>` is not implemented for `&num_bigint::bigint::BigInt`
+  = help: the following other types implement trait `Mul<Rhs>`:
+            `&num_bigint::bigint::BigInt` implements `Mul<&i128>`
+            `&num_bigint::bigint::BigInt` implements `Mul<&i16>`
+            `&num_bigint::bigint::BigInt` implements `Mul<&i32>`
+            `&num_bigint::bigint::BigInt` implements `Mul<&i64>`
+            `&num_bigint::bigint::BigInt` implements `Mul<&i8>`
+            `&num_bigint::bigint::BigInt` implements `Mul<&isize>`
+            `&num_bigint::bigint::BigInt` implements `Mul<&u128>`
+            `&num_bigint::bigint::BigInt` implements `Mul<&u16>`
+          and $N others

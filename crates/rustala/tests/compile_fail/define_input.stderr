@@ -1,0 +1,5 @@
+error: `i` is an input of scope `S` and cannot be defined inside it
+ --> tests/compile_fail/define_input.rs:6:16
+  |
+6 |     definition i equals 1
+  |                ^

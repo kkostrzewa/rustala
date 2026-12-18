@@ -1,0 +1,5 @@
+error: in scope `S`, these variables depend on each other in a cycle: `a`, `b`
+ --> tests/compile_fail/dependency_cycle.rs:3:14
+  |
+3 |     internal a content integer
+  |              ^
