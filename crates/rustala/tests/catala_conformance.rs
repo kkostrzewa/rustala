@@ -3648,8 +3648,7 @@ mod array_fold {
     }
 }
 
-/// tests/stdlib/list.catala_en: `Tsequence`, `Tremove_nth_element` and `Treverse`. `Tnth_element` and the
-/// first/last element functions return an `optional`, not supported yet.
+/// tests/stdlib/list.catala_en
 mod stdlib_list {
     use super::*;
     rustala! {
@@ -3665,6 +3664,18 @@ mod stdlib_list {
           map each x among List.sequence of -1, 1 to money of x
         definition o3 equals List.sequence of 3, 3
         definition o4 equals List.sequence of 3, -3
+
+      declaration scope Tnth_element:
+        output o1 content optional of money
+        output o2 content optional of integer
+        output o3 content optional of integer
+        output o4 content optional of (decimal, integer)
+
+      scope Tnth_element:
+        definition o1 equals List.nth_element of [ $101 ; $102 ; $103 ], 2
+        definition o2 equals List.nth_element of [ 12 ; 13 ; 14 ], 0
+        definition o3 equals List.nth_element of [], 1
+        definition o4 equals List.nth_element of [ (12.0, 44) ], 1
 
       declaration scope Tremove_nth_element:
         output o1 content list of money
@@ -3702,6 +3713,9 @@ mod stdlib_list {
         let out = tsequence(&TsequenceIn {}).unwrap();
         assert_eq!((out.o1, out.o3, out.o4), (ints(&[3, 4, 5, 6]), ints(&[3]), ints(&[])));
         assert_eq!(out.o2, cents(&[-100, 0, 100]));
+        let out = tnth_element(&Tnth_elementIn {}).unwrap();
+        assert_eq!((out.o1, out.o2, out.o3), (Some(Money::from_cents(10200)), None, None));
+        assert_eq!(out.o4, Some((decs(&["12.0"])[0].clone(), 44.into())));
         let out = tremove_nth_element(&Tremove_nth_elementIn {}).unwrap();
         assert_eq!(out.o1, cents(&[10100, 10300]));
         assert_eq!(out.o2, decs(&["12.2", "13.3", "14.4"]));
@@ -3962,5 +3976,299 @@ mod dec_rounding {
     fn catala() {
         let out = a(&AIn {}).unwrap();
         assert_eq!((out.x1, out.y1), ("85.0".parse().unwrap(), "4.0".parse().unwrap()));
+    }
+}
+
+/// tests/array/good/find.catala_en
+mod array_find {
+    use super::*;
+    rustala! {
+      declaration lst content list of (money, decimal) equals [
+        ($124, 114.2);
+        ($128, 118.2);
+        ($12, 1.2);
+        ($125, 115.2);
+        ($126, 116.2);
+        ($127, 117.2);
+        ($120, 110.2);
+        ($121, 111.2);
+        ($122, 112.2);
+        ($129, 119.8);
+        ($129, 119.3);
+        ($129, 119.9);
+        ($123, 113.2);
+      ]
+      declaration scope S:
+        output o1 content optional of (money, decimal)
+        output o2 content optional of (money, decimal)
+        output o3 content optional of (money, decimal)
+        output o4 content optional of (money, decimal)
+        output o5 content optional of (money, decimal)
+        output o6 content optional of (money, decimal)
+        output o7 content optional of (money, decimal)
+      scope S:
+        definition o1 equals content of x among lst such that x.1 <= $121
+        definition o2 equals content of (m, d) among [] such that m > $0
+        definition o3 equals content of x among lst such that x = ($129, 119.3)
+        definition o4 equals content of x among lst such that x >= ($129, 119.81)
+        definition o5 equals content of (m, d) among lst such that m = $129
+        definition o6 equals content of (m, d) among lst such that d < 1.0
+        definition o7 equals content of (m, d) among lst such that m / (d * $1) < 1.08
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn {}).unwrap();
+        let p = |m: i64, d: &str| Some((Money::from_units(m), d.parse::<Decimal>().unwrap()));
+        assert_eq!(out.o1, p(12, "1.2"));
+        assert_eq!(out.o2, None);
+        assert_eq!(out.o3, p(129, "119.3"));
+        assert_eq!(out.o4, p(129, "119.9"));
+        assert_eq!(out.o5, p(129, "119.8"));
+        assert_eq!(out.o6, None);
+        assert_eq!(out.o7, p(129, "119.8"));
+    }
+}
+
+/// tests/array/good/sort2.catala_en, o4 and o5 adapted (see below).
+mod array_sort2 {
+    use super::*;
+    rustala! {
+      declaration scope Tsort1:
+        output o1 content list of (optional of money, integer)
+        output o2 content list of (optional of money, integer)
+        output o3 content list of (optional of money, integer)
+        output o4 content list of (optional of money, integer)
+        output o5 content list of (optional of money, integer)
+
+      scope Tsort1:
+        definition o1 equals
+          sort [(Absent, 4); (Absent, 2); (Absent, 3)] in increasing order
+        definition o2 equals
+          sort all (a, n) among [(Absent, 4); (Absent, 2); (Absent, 3)] in increasing order of a
+        definition o3 equals
+          sort all (a, n) among [(Absent, 4); (Absent, 2); (Absent, 3)] in increasing order of n
+        // Catala's o4 sorts `of []`: a constant key with no element type
+        // for Rust to pick. `of 0` is the same constant key.
+        definition o4 equals
+          sort all (a, n) among [(Absent, 4); (Absent, 2); (Absent, 3)] in increasing order of 0
+        // Catala's o5 binds the sort above with `let bla equals ... in []`
+        // and never uses it. Nothing fixes the type inside `Absent` then,
+        // which Rust must know, so here `bla` has the output's type.
+        definition o5 equals
+          let bla equals
+            sort all (a, n) among [(Absent, 4); (Absent, 2); (Absent, 3)] in increasing order of a
+          in
+          list of x among bla such that false
+    }
+
+    #[test]
+    fn catala() {
+        let out = tsort1(&Tsort1In {}).unwrap();
+        let l = |ns: &[i64]| ns.iter().map(|&n| (None, Integer::from(n))).collect::<Vec<(Option<Money>, Integer)>>();
+        assert_eq!(out.o1, l(&[2, 3, 4]));
+        assert_eq!(out.o2, l(&[4, 2, 3]));
+        assert_eq!(out.o3, l(&[2, 3, 4]));
+        assert_eq!(out.o4, l(&[4, 2, 3]));
+        assert_eq!(out.o5, l(&[]));
+    }
+}
+
+/// tests/typing/good/option.catala_en, with `option_join` and `option_dft`
+/// declared for booleans rather than `anything of type t`.
+mod typing_option {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        output o content optional of (integer, money)
+
+      scope S:
+        definition o equals Present content (12, $13)
+
+      declaration scope S2:
+        output o content optional of list of optional of boolean
+
+      declaration option_join content optional of boolean
+        depends on left_opt content optional of boolean,
+                   right_opt content optional of boolean
+        equals match left_opt with pattern
+          -- Present content x : Present content x
+          -- Absent : right_opt
+
+      declaration option_dft content boolean
+        depends on opt content optional of boolean,
+                   default content boolean
+        equals
+        match opt with pattern
+        -- Present content x : x
+        -- Absent : default
+
+      scope S2:
+        definition o equals
+          let x equals Absent in
+          let y equals option_join of (x, Absent) in
+          let z equals option_join of (y, Present content true) in
+          Present content [Present content (option_dft of (z, false));
+                           Present content (option_dft of (y, true))]
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(s(&SIn {}).unwrap().o, Some((12.into(), Money::from_units(13))));
+        assert_eq!(s2(&S2In {}).unwrap().o, Some(vec![Some(true), Some(true)]));
+    }
+}
+
+/// tests/scope/good/simple.catala_en
+mod scope_simple {
+    use super::*;
+    rustala! {
+      declaration scope Foo:
+        output bar content integer
+
+      scope Foo:
+        definition bar equals 0
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(foo(&FooIn {}).unwrap().bar, 0.into());
+    }
+}
+
+/// tests/array/good/aggregation_4.catala_en
+mod array_aggregation_4 {
+    use super::*;
+    rustala! {
+      declaration structure Period:
+        data begin content date
+        data end content date
+
+      declaration scope Section121SinglePerson:
+        // Invariant: the periods in the collection are disjoint
+        input date_of_sale_or_exchange content date
+        input property_ownage content list of Period
+        internal aggregate_periods_from_last_five_years content duration
+          depends on periods content list of Period
+        output requirements_ownership_met condition
+
+      scope Section121SinglePerson:
+        definition aggregate_periods_from_last_five_years of periods equals
+          sum duration of
+            map each period among periods to
+              if date_of_sale_or_exchange <= period.begin + 5 year then
+                period.end - period.begin
+              else (if date_of_sale_or_exchange >= period.end + 5 year then
+                0 day
+              else ((period.end + 5 year) - date_of_sale_or_exchange))
+
+        rule requirements_ownership_met under condition
+          aggregate_periods_from_last_five_years of property_ownage >= 730 day
+        consequence fulfilled
+    }
+
+    /// derived: Catala's test only compiles the program. Two years owned
+    /// within the last five meet the requirement; one does not.
+    #[test]
+    fn derived() {
+        let period = |a: &str, b: &str| Period { begin: date(a), end: date(b) };
+        let run = |periods: Vec<Period>| {
+            section121_single_person(&Section121SinglePersonIn {
+                date_of_sale_or_exchange: date("2024-01-01"),
+                property_ownage: periods,
+            })
+            .unwrap()
+            .requirements_ownership_met
+        };
+        assert!(run(vec![period("2020-01-01", "2022-06-01")]));
+        assert!(!run(vec![period("2021-01-01", "2022-01-01")]));
+        // Only the part after 2019-01-01 counts: 2019-01-01 to 2020-06-01 is 517 days.
+        assert!(!run(vec![period("2010-01-01", "2020-06-01")]));
+    }
+}
+
+/// tests/introspection/good/eq.catala_en
+mod introspection_eq {
+    use super::*;
+    rustala! {
+      declaration scope TBase:
+        output x content list of boolean
+        output y content list of boolean
+
+      scope TBase:
+        definition x equals [
+          false = false;
+          12 = 12;
+          12.00 = 12.00;
+          $12.12 = $12.12;
+          |2021-01-01| = |2021-01-01|;
+          1 year + 3 month + 2 day = 1 year + 3 month + 2 day
+        ]
+
+        assertion for all a among x we have a
+
+        definition y equals [
+          false = true;
+          12 = 13;
+          12.00 = 12.01;
+          $12.12 = $12.13;
+          |2021-01-01| = |2021-01-02|;
+          1 year + 3 month = 1 year + 4 month
+        ]
+
+        assertion for all a among y we have not a
+
+      declaration scope TPoly:
+        output x content list of boolean
+        output y content list of boolean
+
+      scope TPoly:
+        definition x equals [
+          Present content $12 = Present content $12;
+          [ 1; 2; 3; 0 ] = [ 1; 2; 3; 0 ]
+        ]
+
+        assertion for all a among x we have a
+
+        definition y equals [
+          Absent = Present content 1;
+          Present content $12 = Present content $13;
+          [] = [12];
+          [ 1; 2; 3; 0 ] = [ 1; 2; 3; 4 ];
+          [ 1; 2; 3 ] = [ 1; 2; 3; 4 ]
+        ]
+
+        assertion for all a among y we have not a
+
+      declaration scope TTuple:
+        output x content list of boolean
+        output y content list of boolean
+
+      scope TTuple:
+        definition x equals [
+          (1, 2) = (1, 2);
+          (1.12, 1.13, 14.1) = (1.12, 1.13, 14.1);
+          (1, $2, 3.4, 365 day) = (1, $2, 3.4, 365 day);
+          (1, (2, 3, 4), (5, 6), (7, (8, 9))) = (1, (2, 3, 4), (5, 6), (7, (8, 9)))
+        ]
+
+        assertion for all a among x we have a
+
+        definition y equals [
+          (1, 2) = (1, 3);
+          (1.12, 1.13, 14.1) = (100.0, 1.13, 14.1);
+          (1, $2, 3.4, 365 day) = (1, $2.1, 3.4, 365 day);
+          (1, (2, 3, 4), (5, 6), (7, (8, 9))) =
+            (1, (2, 3, 4), (5, 9), (7, (8, 9)))
+        ]
+
+        assertion for all a among y we have not a
+    }
+
+    #[test]
+    fn catala() {
+        assert!(t_base(&TBaseIn {}).is_ok());
+        assert!(t_poly(&TPolyIn {}).is_ok());
+        assert!(t_tuple(&TTupleIn {}).is_ok());
     }
 }

@@ -97,17 +97,20 @@ construct for construct.
   `Date.is_young_enough_rounding_down` (and `_up`), `Duration.positive`,
   `Integer.sum`, `Decimal.sum`, `Money.sum`, `Duration.sum`, `List.sequence`,
   `List.reverse`, `List.remove_nth_element`, `List.remove_first_element`,
-  `List.remove_last_element`
+  `List.remove_last_element`, `List.nth_element`, `List.first_element`,
+  `List.last_element`
 - Lists: `[a; b; c]`, `l1 ++ l2`, `l contains e`, `number of l`,
   `exists x among l such that p`, `for all x among l we have p`,
   `map each x among l [such that p] to e`, `list of x among l such that p`,
   `combine all x among l in acc initially e with e`, `sum integer of l` (and
   `decimal`, `money`, `duration`), `maximum of l [or if list empty then d]`
   (and `minimum`), `content of x among l such that e is maximum [or if list
-  empty then d]` (and `minimum`), `sort l in increasing order` (or
+  empty then d]` (and `minimum`), `content of x among l such that p` (the
+  first match, as an `optional`), `sort l in increasing order` (or
   `decreasing`) and `sort all x among l in increasing order of e [and then
   e]`; `(x, y) among l` binds the parts of each element, and
   `(x, y) among (l1, l2)` takes the lists side by side (up to four)
+- `optional of T`: `Absent`, `Present content e`, matched like an enumeration
 - `money * integer`, `money / integer` and `money / decimal` (rounded to the cent)
 - Enumerations: constructors `Case`, `Enum.Case`, `Case content e`;
   `match e with pattern -- Case content x : ... -- A or B : ... -- anything : ...`;
@@ -117,7 +120,9 @@ construct for construct.
 A `list of T` is a `Vec<T>`. `maximum`, `minimum` and `content of ... is
 maximum` of an empty list without `or if list empty` return
 `Error::ListEmpty`; lists of different lengths taken side by side return
-`Error::NotSameLength`.
+`Error::NotSameLength`. An `optional of T` is an `Option<T>`: `Absent` is
+`None` and `Present content x` is `Some(x)`. `Absent < Present`, and lists
+compare element by element, a prefix first, as in Catala.
 
 A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
 for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
@@ -228,13 +233,13 @@ alternatives of an or-pattern. Rust's type checker catches type errors
 (`integer * decimal`, `date < duration`), and the error points at the
 operator, but the message names Rust types such as `BigInt`.
 
-Not supported yet: Catala's `--no-fail-on-assert` mode, `optional`
-(`Present`/`Absent`) and so `content of x among l such that p` and
-`List.nth_element` (and `first_element`, `last_element`), the standard library's
+Not supported yet: Catala's `--no-fail-on-assert` mode, the standard library's
 `Date.Month` and `Date.Day_of_week` enumerations and the functions that use
 them (`Date.day_of_week`), its other modules (`MonthYear`, `Period`, ...)
 and other functions of `Integer`, `Decimal` and `Money`, polymorphic
 functions (`anything of type t`), and `<` on structures and enumerations.
+A value whose type Catala leaves open, such as `Absent` or `[]` that nothing
+else constrains, is rejected because Rust must pick a type for it.
 
 ## Differences from Catala syntax
 
@@ -246,10 +251,9 @@ Everything inside a `rustala!` block is Catala syntax except:
 | `# comment` | `// comment` | Apostrophes and quotes in comments break Rust's tokenizer |
 | `100 €` | to be decided | `€` is not a Rust token |
 
-`$20,000.50` reaches the macro as `$`, `20`, `,`, `000.50`. A comma followed by
-exactly three digits is read as a thousands separator, so a list such as
-`[$1, 200]` would be misread once lists exist. The tuple `($1, 200)` is
-already misread the same way.
+`$20,000.50` reaches the macro as `$`, `20`, `,`, `000.50`. A comma with no
+space on either side, followed by exactly three digits, is read as a
+thousands separator, so the tuple `($1, 200)` is two values.
 
 ## Open questions
 
