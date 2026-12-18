@@ -80,6 +80,8 @@ pub enum Error {
     ListEmpty { file: &'static str, line: u32 },
     /// Lists taken side by side (`(x, y) among (l1, l2)`) have different lengths.
     NotSameLength { file: &'static str, line: u32 },
+    /// A `#[json = "..."] T` literal is not a valid value of type `T`.
+    InvalidJson { message: String, file: &'static str, line: u32 },
 }
 
 impl fmt::Display for Error {
@@ -120,6 +122,7 @@ impl fmt::Display for Error {
             }
             Error::Overflow { file, line } => write!(f, "date or duration out of range ({file}:{line})"),
             Error::ListEmpty { file, line } => write!(f, "the list was empty ({file}:{line})"),
+            Error::InvalidJson { message, file, line } => write!(f, "invalid JSON literal: {message} ({file}:{line})"),
             Error::NotSameLength { file, line } => {
                 write!(f, "traversing multiple lists of different lengths ({file}:{line})")
             }

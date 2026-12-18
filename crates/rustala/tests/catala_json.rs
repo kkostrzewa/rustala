@@ -6,7 +6,8 @@
 //! with `-F json`, its output is compared with Catala's. Without `-F json`,
 //! Catala prints the result for people, so the test checks the outputs'
 //! values instead. "Catala:" marks results recorded in the Catala file,
-//! "derived:" results worked out by hand.
+//! "derived:" results worked out by hand. The `#[json = "..."] T` literals
+//! of `tests/modules/good/text_use` and `text_dict_use` are tested here too.
 
 use rustala::runtime::json::{run, RunError};
 use rustala::{rustala, Money};
@@ -362,4 +363,246 @@ mod json_alltypes {
         assert_eq!(again, out);
         let _ = Money::from_cents(0);
     }
+}
+
+/// tests/modules/good/text.catala_en: an external module, written here in
+/// Rust as Catala's test writes it in OCaml (`tests/modules/good/ocaml/text.ml`).
+mod text {
+    use rustala::runtime::json::{FromJson, JsonError, ToJson, Value};
+    use rustala::runtime::ops::{Compare, Equal, Site};
+    use rustala::{rustala, Error, Integer};
+
+    rustala! {
+      > Module Text external
+
+      metadata {
+        declaration type Text: external
+
+        declaration foo content Text
+        declaration bar content Text
+        declaration fortytwo content Text
+        declaration of_int content Text depends on x content integer
+      }
+    }
+
+    /// A string.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Text(pub String);
+
+    impl Equal for Text {
+        fn equal(&self, other: &Self, _: Site) -> Result<bool, Error> {
+            Ok(self == other)
+        }
+    }
+
+    impl Compare for Text {
+        fn compare(&self, other: &Self, _: Site) -> Result<std::cmp::Ordering, Error> {
+            Ok(self.0.cmp(&other.0))
+        }
+    }
+
+    impl FromJson for Text {
+        fn from_json(value: &Value) -> Result<Self, JsonError> {
+            value.as_str().map(|s| Text(s.to_string())).ok_or_else(|| JsonError::new("expected a string"))
+        }
+    }
+
+    impl ToJson for Text {
+        fn to_json(&self) -> Value {
+            Value::String(self.0.clone())
+        }
+    }
+
+    pub fn foo() -> Result<Text, Error> {
+        Ok(Text("foo\\".to_string()))
+    }
+
+    pub fn bar() -> Result<Text, Error> {
+        Ok(Text("bąr".to_string()))
+    }
+
+    pub fn fortytwo() -> Result<Text, Error> {
+        Ok(Text("42".to_string()))
+    }
+
+    pub fn of_int(x: Integer) -> Result<Text, Error> {
+        Ok(Text(x.to_string()))
+    }
+}
+
+/// tests/modules/good/text_use.catala_en
+mod text_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Text
+
+      metadata {
+        declaration scope S:
+          output foo content Text
+          output bar content Text
+          output foo_lt_bar content boolean
+          output foo_gt_bar content boolean
+          output answer content Text
+          output answer_eq content boolean
+          output answer_order content boolean
+      }
+
+      scope S:
+        definition foo equals Text.foo
+        definition bar equals Text.bar
+        definition foo_lt_bar equals Text.foo < bar
+        definition foo_gt_bar equals foo > Text.bar
+        definition answer equals Text.of_int of 42
+        definition answer_eq equals answer = Text.fortytwo
+        definition answer_order equals Text.of_int of 19 < answer and answer < Text.of_int of 72
+
+      metadata {
+        declaration scope S2:
+          output n1 content Text
+          output n2 content Text
+
+        scope S2:
+          definition n1 equals #[json = "\"2243\""]Text
+          definition n2 equals Text.of_int of 2243
+          assertion n1 = n2
+          assertion Text.foo = #[json = "\"foo\\\\\""]Text
+          assertion Text.bar = #[json = "\"bąr\""]Text
+      }
+    }
+}
+
+#[test]
+fn text_use() {
+    // derived (Catala records no output): "foo\" > "bąr" as strings.
+    let out = text_use::s(&text_use::SIn {}).unwrap();
+    assert!(!out.foo_lt_bar);
+    assert!(out.foo_gt_bar);
+    assert!(out.answer_eq);
+    assert!(out.answer_order);
+    // The scope's assertions on the JSON literals hold.
+    let out = text_use::s2(&text_use::S2In {}).unwrap();
+    assert_eq!(out.n1, text::Text("2243".to_string()));
+}
+
+/// The enumeration of tests/modules/good/mod_def.catala_en, which
+/// `text_dict` uses.
+mod mod_def {
+    use rustala::rustala;
+    rustala! {
+      > Module Mod_def
+
+      metadata {
+        declaration enumeration Mod_def:
+          -- Yes
+          -- No
+          -- Maybe
+          -- Something content integer
+      }
+    }
+}
+
+/// tests/modules/good/text_dict.catala_en (with `> Module` before the
+/// `> Using` lines, as Rustala requires), an external module written here
+/// in Rust (Catala's is `tests/modules/good/ocaml/text_dict.ml`).
+mod text_dict {
+    use rustala::runtime::ops::{Compare, Equal, Site};
+    use rustala::{rustala, Error};
+
+    rustala! {
+      > Module Text_dict external
+
+      > Using Text
+      > Using Mod_def
+
+      metadata {
+        declaration type Text_dict: external
+
+        declaration empty content Text_dict
+
+        declaration store content Text_dict
+          depends on dict content Text_dict,
+                     key content Text,
+                     value content Mod_def
+
+        declaration find content optional of Mod_def
+          depends on dict content Text_dict,
+                     key content Text
+      }
+    }
+
+    use crate::mod_def::Mod_def;
+    use crate::text::Text;
+
+    #[derive(Clone, Debug, PartialEq, Default)]
+    #[allow(non_camel_case_types)]
+    pub struct Text_dict(Vec<(String, Mod_def)>);
+
+    impl Equal for Text_dict {
+        fn equal(&self, other: &Self, _: Site) -> Result<bool, Error> {
+            Ok(self == other)
+        }
+    }
+
+    impl Compare for Text_dict {
+        fn compare(&self, other: &Self, _: Site) -> Result<std::cmp::Ordering, Error> {
+            Ok(self.0.len().cmp(&other.0.len()))
+        }
+    }
+
+    pub fn empty() -> Result<Text_dict, Error> {
+        Ok(Text_dict::default())
+    }
+
+    pub fn store(dict: Text_dict, key: Text, value: Mod_def) -> Result<Text_dict, Error> {
+        let mut dict = dict;
+        dict.0.retain(|(k, _)| *k != key.0);
+        dict.0.push((key.0, value));
+        Ok(dict)
+    }
+
+    pub fn find(dict: Text_dict, key: Text) -> Result<Option<Mod_def>, Error> {
+        Ok(dict.0.iter().find(|(k, _)| *k == key.0).map(|(_, v)| v.clone()))
+    }
+}
+
+/// tests/modules/good/text_dict_use.catala_en, with `Mod_def.Mod_def.Yes`
+/// for Catala's module-qualified constructor `Mod_def.Yes`.
+mod text_dict_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Text_dict as Dict
+      > Using Text
+      > Using Mod_def
+
+      declaration scope S:
+        internal dict content Dict.Text_dict
+        output o content (optional of Mod_def, optional of Mod_def, optional of Mod_def)
+
+      declaration dict_of_list content Dict.Text_dict
+        depends on bindings content list of (Text, Mod_def)
+        equals
+        combine all (k, v) among bindings in dict initially Dict.empty
+          with Dict.store of dict, k, v
+
+      scope S:
+        definition dict equals dict_of_list of [
+          (#[json="\"1\""]Text, Mod_def.Mod_def.Yes);
+          (#[json="\"2\""]Text, Mod_def.Mod_def.No);
+          (#[json="\"3\""]Text, Mod_def.Mod_def.Maybe);
+          (#[json="\"4\""]Text, Mod_def.Mod_def.Maybe);
+          (#[json="\"5\""]Text, Mod_def.Mod_def.Maybe);
+          (#[json="\"6\""]Text, Mod_def.Mod_def.Maybe);
+          (#[json="\"12\""]Text, Mod_def.Mod_def.Maybe)
+        ]
+
+        definition o equals ((Dict.find of dict, #[json="\"3\""]Text), (Dict.find of dict, #[json="\"7\""]Text), (Dict.find of dict, #[json="\"1\""]Text))
+    }
+}
+
+#[test]
+fn text_dict_use() {
+    use mod_def::Mod_def;
+    // derived (Catala records no output): keys "3" and "1" are stored, "7" is not.
+    let out = text_dict_use::s(&text_dict_use::SIn {}).unwrap();
+    assert_eq!(out.o, (Some(Mod_def::Maybe), None, Some(Mod_def::Yes)));
 }

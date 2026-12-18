@@ -87,7 +87,7 @@ such as unknown or duplicate constructors and missing match cases (in
 |---|---|
 | French and Polish syntax (`.catala_fr`, `.catala_pl`), and French standard library names (`Date.jour_de_la_semaine`) | Not in `rustala!`. The transpiler in [#25](https://github.com/kkostrzewa/rustala/pull/25) *(open)* rewrites them into English Rustala |
 | `100 €` money literals | Not decided: `€` is not a Rust token (README) |
-| JSON inputs, and the `catala test-scope` / interpreter CLI | None: a scope's inputs are a Rust struct (`ScopeIn`), and its results are `ScopeOut` |
+| The `catala test-scope` / interpreter CLI | None: a scope's inputs are a Rust struct (`ScopeIn`), and its results are `ScopeOut`. JSON inputs and outputs in Catala's encoding (`--input {...} -F json`), and `#[json = "..."] T` literals, are `rustala::runtime::json::run` in [#38](https://github.com/kkostrzewa/rustala/pull/38) *(open)*; `catala json-schema` is not ported |
 | Catala backends (OCaml, Python, C, Java) | Not applicable: Rustala generates Rust |
 | External modules (`> Module M external`, implemented in OCaml/C/Python/Java), external types, top-level declarations without `equals` (module interfaces) | Not supported. The [#25](https://github.com/kkostrzewa/rustala/pull/25) survey counts 16 catala-examples programs blocked by these |
 | `scope S under condition c:` | Not supported. It blocks 23 catala-examples programs in the [#25](https://github.com/kkostrzewa/rustala/pull/25) survey |

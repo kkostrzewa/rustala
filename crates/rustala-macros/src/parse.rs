@@ -1053,6 +1053,9 @@ fn parse_with(input: ParseStream) -> Result<Expr> {
 }
 
 fn parse_unary(input: ParseStream) -> Result<Expr> {
+    if let Some(json) = json_literal(input)? {
+        return Ok(json);
+    }
     // Catala accepts attributes, such as `#[debug.print]`, before any
     // operand; Rustala ignores them.
     parse_catala_attributes(input)?;
@@ -1492,6 +1495,14 @@ fn days_in_month(year: i64, month: i64) -> i64 {
 fn parse_catala_attributes(input: ParseStream) -> Result<Option<String>> {
     let mut message = None;
     while input.peek(Token![#]) && input.peek2(syn::token::Bracket) {
+        // `#[json = "..."] T` is a value, not an attribute.
+        let fork = input.fork();
+        fork.parse::<Token![#]>()?;
+        let peek;
+        syn::bracketed!(peek in fork);
+        if peek.cursor().ident().is_some_and(|(i, _)| i == "json") {
+            break;
+        }
         input.parse::<Token![#]>()?;
         let content;
         syn::bracketed!(content in input);
@@ -1519,6 +1530,32 @@ fn parse_catala_attributes(input: ParseStream) -> Result<Option<String>> {
         }
     }
     Ok(message)
+}
+
+/// `#[json = "..."] T`, a value of type `T` written in JSON.
+fn json_literal(input: ParseStream) -> Result<Option<Expr>> {
+    if !(input.peek(Token![#]) && input.peek2(syn::token::Bracket)) {
+        return Ok(None);
+    }
+    let fork = input.fork();
+    fork.parse::<Token![#]>()?;
+    let content;
+    syn::bracketed!(content in fork);
+    let is_json = content.cursor().ident().is_some_and(|(i, _)| i == "json");
+    if !is_json {
+        return Ok(None);
+    }
+    let span = input.parse::<Token![#]>()?.span;
+    let content;
+    syn::bracketed!(content in input);
+    Ident::parse_any(&content)?;
+    content.parse::<Token![=]>()?;
+    let text = content.parse::<syn::LitStr>()?.value();
+    if !content.is_empty() {
+        return Err(content.error("expected `]`"));
+    }
+    let ty = parse_type(input)?;
+    Ok(Some(Expr::Json(text, ty, span)))
 }
 
 /// Whether `next` holds after any attributes (such as `#[doc = "..."]` or a

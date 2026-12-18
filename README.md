@@ -49,7 +49,7 @@ construct for construct.
 | `crates/rustala/tests/lists.rs` | Lists beyond Catala's tests | Passing |
 | `crates/rustala/tests/polymorphism.rs` | Polymorphic top-level definitions beyond Catala's tests | Passing |
 | `crates/rustala/tests/catala_attributes.rs` | Catala's `tests/attributes` and `tests/name_resolution/good/conflicts` | Passing |
-| `crates/rustala/tests/catala_json.rs` | Catala's `tests/json` (JSON input and output) | Passing |
+| `crates/rustala/tests/catala_json.rs` | Catala's `tests/json` (JSON input and output), and `tests/modules/good/text_use` and `text_dict_use` (`#[json = ...]` literals) | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
@@ -191,6 +191,10 @@ types. A `context` variable missing from the input is `None`; an
 `optional` one is `Absent`; any other missing field, an unknown field or a
 function in the input is an error (`RunError::Input`), whose message
 follows Catala's (`At /s, missing object field x`).
+A literal `#[json = "\"2243\""] Text` is the value of type `Text` that
+the JSON encodes, for types such as a module's external ones that have no
+other literals; JSON that does not fit the type is `Error::InvalidJson` when
+evaluated.
 
 A `list of T` is a `Vec<T>`. `maximum`, `minimum` and `content of ... is
 maximum` of an empty list without `or if list empty` return

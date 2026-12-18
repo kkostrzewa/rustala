@@ -1950,6 +1950,11 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let inner = expr(inner, cx, locals)?;
             quote_spanned!(*span=> #rt::ops::decimal_of(&(#inner)))
         }
+        Expr::Json(text, ty, span) => {
+            let ty = rust_type(ty);
+            let site = cx.site(*span);
+            fallible(quote_spanned!(*span=> #rt::json::literal::<#ty>(#text, #site)), *span)
+        }
         Expr::Impossible(span, message) => {
             let message = optional_str(message);
             quote_spanned! {*span=>

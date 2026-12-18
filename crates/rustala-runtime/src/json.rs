@@ -99,6 +99,13 @@ pub fn run<I: FromJson, O: ToJson>(scope: impl Fn(&I) -> Result<O, crate::Error>
     Ok(output.to_json().to_string())
 }
 
+/// A `#[json = "..."] T` literal: the value of type `T` that `text` encodes.
+pub fn literal<T: FromJson>(text: &str, site: crate::ops::Site) -> Result<T, crate::Error> {
+    let invalid = |message: String| crate::Error::InvalidJson { message, file: site.file, line: site.line };
+    let value: Value = serde_json::from_str(text).map_err(|e| invalid(e.to_string()))?;
+    T::from_json(&value).map_err(|e| invalid(e.to_string()))
+}
+
 /// Reading a Catala value from JSON.
 pub trait FromJson: Sized {
     fn from_json(value: &Value) -> Result<Self, JsonError>;
