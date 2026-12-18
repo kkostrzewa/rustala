@@ -379,6 +379,31 @@ tuples! {
     (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7)
 }
 
+/// Catala's `optional`: `Absent` equals only `Absent`, `Present x` equals
+/// `Present y` when `x = y`.
+impl<T: Equal> Equal for Option<T> {
+    fn equal(&self, other: &Self, site: Site) -> Result<bool, Error> {
+        match (self, other) {
+            (None, None) => Ok(true),
+            (Some(a), Some(b)) => a.equal(b, site),
+            _ => Ok(false),
+        }
+    }
+}
+
+/// `Absent` comes before every `Present`, so that `sort` can order by an
+/// `optional`.
+impl<T: Compare> Compare for Option<T> {
+    fn compare(&self, other: &Self, site: Site) -> Result<Ordering, Error> {
+        match (self, other) {
+            (None, None) => Ok(Ordering::Equal),
+            (None, Some(_)) => Ok(Ordering::Less),
+            (Some(_), None) => Ok(Ordering::Greater),
+            (Some(a), Some(b)) => a.compare(b, site),
+        }
+    }
+}
+
 /// `decimal of e`: Catala's conversion of an `integer` or `money` to `decimal`.
 pub trait ToDecimal {
     fn to_decimal(&self) -> Decimal;

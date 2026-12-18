@@ -1,7 +1,7 @@
 //! The functions of Catala's standard library that `rustala!` knows: those of
 //! the `Date` and `Duration` modules that need no named months, the `sum`
 //! of `Integer`, `Decimal`, `Money` and `Duration`, and the functions of
-//! `List` that need no `optional`. The runtime implements them in
+//! `List`. The runtime implements them in
 //! `rustala_runtime::stdlib`.
 
 use crate::ast::Type;
@@ -18,7 +18,8 @@ pub fn signature(module: &str, name: &str) -> Option<(usize, Option<Type>)> {
         ("Duration", "sum") => Some((1, Some(Type::Duration))),
         ("List", "sequence") => Some((2, Some(list(Integer)))),
         ("List", "reverse" | "remove_first_element" | "remove_last_element") => Some((1, None)),
-        ("List", "remove_nth_element") => Some((2, None)),
+        ("List", "remove_nth_element" | "nth_element") => Some((2, None)),
+        ("List", "first_element" | "last_element") => Some((1, None)),
         _ => None,
     };
     if polymorphic.is_some() {

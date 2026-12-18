@@ -60,6 +60,17 @@ pub fn for_all<T: Clone>(list: &[T], p: impl Fn(T) -> Result<bool, Error>) -> Re
     Ok(true)
 }
 
+/// `content of x among l such that p`: the first element for which `p`
+/// holds, `None` if there is none.
+pub fn find<T: Clone>(list: &[T], p: impl Fn(T) -> Result<bool, Error>) -> Result<Option<T>, Error> {
+    for item in list {
+        if p(item.clone())? {
+            return Ok(Some(item.clone()));
+        }
+    }
+    Ok(None)
+}
+
 /// `map each x among l to f`.
 pub fn map<T: Clone, R>(list: &[T], f: impl Fn(T) -> Result<R, Error>) -> Result<Vec<R>, Error> {
     list.iter().map(|item| f(item.clone())).collect()
@@ -215,6 +226,20 @@ pub fn zip4<A: Clone, B: Clone, C: Clone, D: Clone>(
         .zip(d.iter().cloned())
         .map(|(((a, b), c), d)| (a, b, c, d))
         .collect())
+}
+
+/// Lists are ordered element by element, a shorter list before a longer
+/// one it starts, so that `sort` can order by a list.
+impl<T: Compare> Compare for Vec<T> {
+    fn compare(&self, other: &Self, site: Site) -> Result<Ordering, Error> {
+        for (a, b) in self.iter().zip(other) {
+            match a.compare(b, site)? {
+                Ordering::Equal => {}
+                different => return Ok(different),
+            }
+        }
+        Ok(self.len().cmp(&other.len()))
+    }
 }
 
 impl<T: Equal> Equal for Vec<T> {
