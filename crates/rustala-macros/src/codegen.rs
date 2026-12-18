@@ -1465,6 +1465,15 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
                 })
             }
         }
+        Expr::Convert(conversion, inner, span) => {
+            let inner = expr(inner, cx, locals)?;
+            let function = match conversion {
+                Conversion::Integer => quote!(integer_of),
+                Conversion::Money => quote!(money_of),
+                Conversion::Round => quote!(round),
+            };
+            quote_spanned!(*span=> #rt::ops::#function(&(#inner)))
+        }
         Expr::DecimalOf(inner, span) => {
             let inner = expr(inner, cx, locals)?;
             quote_spanned!(*span=> #rt::ops::decimal_of(&(#inner)))

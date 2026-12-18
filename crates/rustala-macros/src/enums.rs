@@ -150,6 +150,9 @@ impl<'a> Types<'a> {
                 _ => None,
             },
             Expr::DecimalOf(..) => Some(Type::Decimal),
+            Expr::Convert(Conversion::Integer, ..) => Some(Type::Integer),
+            Expr::Convert(Conversion::Money, ..) => Some(Type::Money),
+            Expr::Convert(Conversion::Round, inner, _) => self.static_type(inner, vars, locals),
             Expr::StructLit(name, _) | Expr::ScopeCall(name, ..) => Some(Type::Named(name.clone())),
             Expr::Tuple(items, _) => {
                 items.iter().map(|e| self.static_type(e, vars, locals)).collect::<Option<Vec<_>>>().map(Type::Tuple)

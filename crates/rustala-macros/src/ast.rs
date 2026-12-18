@@ -292,6 +292,8 @@ pub enum Expr {
     Call(Box<Expr>, Vec<Expr>, Span),
     /// `decimal of e`.
     DecimalOf(Box<Expr>, Span),
+    /// `integer of e`, `money of e` or `round of e`.
+    Convert(Conversion, Box<Expr>, Span),
 }
 
 /// A name bound by `let` or by `x among l`: `x`, or `(x, y)` for a tuple.
@@ -347,6 +349,17 @@ pub enum ListOp {
     /// `sort l in increasing order`, or `sort all x among l in increasing
     /// order of k1 and then k2`.
     Sort { among: Among, keys: Option<Vec<Expr>>, descending: bool },
+}
+
+/// Catala's conversions besides `decimal of`.
+#[derive(Clone, Copy)]
+pub enum Conversion {
+    /// `integer of`: of a `decimal` (towards zero) or `money` (to the nearest unit).
+    Integer,
+    /// `money of`: of a `decimal` (to the nearest cent) or `integer`.
+    Money,
+    /// `round of`: a `decimal` or `money` to the nearest whole number, halves away from zero.
+    Round,
 }
 
 /// A constructor as written: `Case` or `Enum.Case`.
@@ -410,7 +423,7 @@ impl Expr {
             | Expr::Builtin(..)
             | Expr::Impossible(..)
             | Expr::Var(_) => vec![],
-            Expr::Field(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) => vec![b],
+            Expr::Field(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) | Expr::Convert(_, b, _) => vec![b],
             Expr::Call(f, args, _) => std::iter::once(f.as_ref()).chain(args).collect(),
             Expr::Binary(_, a, b, _) | Expr::Let(_, a, b) => vec![a, b],
             Expr::List(items, _) => items.iter().collect(),
@@ -447,7 +460,8 @@ impl Expr {
             | Expr::Neg(base, _)
             | Expr::Not(base, _)
             | Expr::TupleIndex(base, ..)
-            | Expr::DecimalOf(base, _) => base.free_variables(bound, out),
+            | Expr::DecimalOf(base, _)
+            | Expr::Convert(_, base, _) => base.free_variables(bound, out),
             Expr::Call(f, args, _) => {
                 f.free_variables(bound, out);
                 args.iter().for_each(|e| e.free_variables(bound, out));

@@ -632,6 +632,7 @@ fn parse_comparison(input: ParseStream) -> Result<Expr> {
     } else {
         return Ok(left);
     };
+    typed_suffix(input)?;
     Ok(Expr::Binary(op, Box::new(left), Box::new(parse_additive(input)?), span))
 }
 
@@ -655,8 +656,26 @@ fn parse_additive(input: ParseStream) -> Result<Expr> {
         } else {
             return Ok(left);
         };
+        typed_suffix(input)?;
         left = Expr::Binary(op, Box::new(left), Box::new(parse_multiplicative(input)?), span);
     }
+}
+
+/// The type mark of Catala's typed operators, such as `+!` (integers), `+.`
+/// (decimals), `+$` (money), `+@` (dates) and `+^` (durations): accepted and
+/// dropped, since Rust checks the operands' types anyway. A `$` followed by a
+/// number is a money literal, not a mark: `- $5`.
+fn typed_suffix(input: ParseStream) -> Result<()> {
+    let Some((mark, rest)) = input.cursor().punct() else { return Ok(()) };
+    let is_mark = match mark.as_char() {
+        '!' | '.' | '@' | '^' => true,
+        '$' => rest.literal().is_none(),
+        _ => false,
+    };
+    if is_mark {
+        input.step(|cursor| Ok(((), cursor.punct().unwrap().1)))?;
+    }
+    Ok(())
 }
 
 /// `++`, which Rust sees as two `+`.
@@ -680,6 +699,7 @@ fn parse_multiplicative(input: ParseStream) -> Result<Expr> {
         } else {
             return Ok(left);
         };
+        typed_suffix(input)?;
         left = Expr::Binary(op, Box::new(left), Box::new(parse_with(input)?), span);
     }
 }
@@ -712,6 +732,7 @@ fn parse_with(input: ParseStream) -> Result<Expr> {
 fn parse_unary(input: ParseStream) -> Result<Expr> {
     if input.peek(Token![-]) && !peek_alt(input) {
         let span = input.parse::<Token![-]>()?.span;
+        typed_suffix(input)?;
         return Ok(Expr::Neg(Box::new(parse_unary(input)?), span));
     }
     let mut expr = parse_primary(input)?;
@@ -802,6 +823,12 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
             Vec::new()
         };
         return Ok(Expr::ScopeCall(scope, args, span));
+    }
+    for (word, conversion) in [("integer", Conversion::Integer), ("money", Conversion::Money), ("round", Conversion::Round)] {
+        if peek_words(input, &[word, "of"]) {
+            let span = words(input, &[word, "of"])?;
+            return Ok(Expr::Convert(conversion, Box::new(parse_unary(input)?), span));
+        }
     }
     if peek_kw(input, "decimal") {
         let fork = input.fork();
