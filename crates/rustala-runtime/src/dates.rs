@@ -127,6 +127,12 @@ impl Date {
         Date { day: 1, ..*self }
     }
 
+    /// The day of the week, from 0 for Monday to 6 for Sunday.
+    pub fn weekday(&self) -> u8 {
+        // 1970-01-01 was a Thursday.
+        (day_number(self.year, self.month, self.day) + 3).rem_euclid(7) as u8
+    }
+
     pub fn last_day_of_month(&self) -> Date {
         Date { day: days_in_month(self.year, self.month), ..*self }
     }

@@ -1,0 +1,5 @@
+error: `rate` is declared without `equals` but never defined
+ --> tests/compile_fail/toplevel_signature_never_defined.rs:2:15
+  |
+2 |   declaration rate content decimal
+  |               ^^^^

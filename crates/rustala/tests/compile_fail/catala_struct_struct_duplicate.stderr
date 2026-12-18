@@ -1,0 +1,5 @@
+error: field `fld1` is replaced twice
+  --> tests/compile_fail/catala_struct_struct_duplicate.rs:20:57
+   |
+20 |     definition s1 equals s0 but replace { -- fld1: 0 -- fld1: 2 }
+   |                                                         ^^^^
