@@ -674,6 +674,25 @@ fn parse_scope_decl(input: ParseStream, docs: Vec<String>) -> Result<ScopeDecl> 
 fn parse_scope_block(input: ParseStream, docs: Vec<String>) -> Result<ScopeBlock> {
     kw(input, "scope")?;
     let name = name(input, "a scope name")?;
+    // `scope S under condition c:`: `c` is added to the condition of every
+    // definition and assertion of the block, as Catala does. Kept as tokens
+    // and parsed again for each of them.
+    let precondition = if peek_kw(input, "under") {
+        let span = kw(input, "under")?;
+        kw(input, "condition")?;
+        let start = input.fork();
+        parse_expr(input)?;
+        let mut tokens = proc_macro2::TokenStream::new();
+        let mut cursor = start.cursor();
+        while cursor != input.cursor() {
+            let Some((tree, next)) = cursor.token_tree() else { break };
+            tokens.extend(std::iter::once(tree));
+            cursor = next;
+        }
+        Some((tokens, span))
+    } else {
+        None
+    };
     input.parse::<Token![:]>()?;
     let mut definitions = Vec::new();
     let mut rounding = Vec::new();
@@ -710,6 +729,21 @@ fn parse_scope_block(input: ParseStream, docs: Vec<String>) -> Result<ScopeBlock
             rounding.push((mode, span.join(round).and_then(|s| s.join(last)).unwrap_or(span)));
         } else {
             break;
+        }
+    }
+    if let Some((tokens, span)) = precondition {
+        let precondition = || syn::parse::Parser::parse2(parse_expr, tokens.clone());
+        for def in &mut definitions {
+            let pre = precondition()?;
+            def.condition = Some(match def.condition.take() {
+                Some(own) => Expr::Binary(BinOp::And, Box::new(pre), Box::new(own), span),
+                None => pre,
+            });
+        }
+        // An assertion holds where the precondition does not.
+        for assertion in &mut assertions {
+            let check = std::mem::replace(&mut assertion.check, Expr::Bool(true, span));
+            assertion.check = Expr::If(Box::new(precondition()?), Box::new(check), Box::new(Expr::Bool(true, span)));
         }
     }
     Ok(ScopeBlock { docs, name, definitions, rounding, assertions })

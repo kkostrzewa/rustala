@@ -38,6 +38,7 @@ construct for construct.
 | `crates/rustala/tests/catala_variable_state.rs` | Catala's own `tests/variable_state` programs, ported | Passing |
 | `crates/rustala/tests/catala_basics.rs` | Catala tests of booleans, literals, input/output kinds, structures, `let`, name resolution (Greek and Cyrillic names), and the programs of some backend and IR tests, ported; their rejected programs (`tests/typing/bad`, `tests/parsing/bad`, `tests/struct/bad` and others) are in `compile_fail/` | Passing |
 | `crates/rustala/tests/variable_states.rs` | Variable states beyond Catala's tests | Passing |
+| `crates/rustala/tests/scope_conditions.rs` | `scope S under condition c:` (Catala has no test of it) | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
@@ -104,6 +105,8 @@ construct for construct.
 - Assertions: `assertion e` in a scope block, and `assertion e in body` in
   an expression, each optionally preceded by `#[error.message = "..."]`
   (which `impossible` also takes)
+- `scope S under condition c:` blocks, whose definitions all also require `c`
+  and whose assertions are checked only where `c` holds, as in Catala
 - `scope` blocks, several per scope, with `label`, `exception <label>`,
   `exception` alone (an exception to the variable's only unlabelled definition),
   `definition x equals e`, `definition x under condition c consequence equals e`
