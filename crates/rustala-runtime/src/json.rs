@@ -531,3 +531,218 @@ impl FromJson for crate::CodeLocation {
         Ok(crate::CodeLocation { file, start_line, start_column, end_line, end_column })
     }
 }
+
+/// The JSON schema of a type, as `catala json-schema` writes it: a schema,
+/// often `{"$ref": "#/definitions/Name"}`, with the definitions it refers to
+/// added to `definitions`.
+pub trait JsonSchema {
+    fn json_schema(definitions: &mut Map<String, Value>) -> Value;
+}
+
+/// `{"$ref": "#/definitions/name"}`, adding the definition built by `build`
+/// unless it is there already (which also stops recursive types).
+pub fn schema_ref(name: &str, definitions: &mut Map<String, Value>, build: impl FnOnce(&mut Map<String, Value>) -> Value) -> Value {
+    if !definitions.contains_key(name) {
+        definitions.insert(name.to_string(), Value::Null);
+        let definition = build(definitions);
+        definitions.insert(name.to_string(), definition);
+    }
+    serde_json::json!({ "$ref": format!("#/definitions/{name}") })
+}
+
+/// A structure's (or a scope's inputs' or outputs') definition. Catala lists
+/// the required fields last first.
+pub fn object_schema(fields: Vec<(&str, Value, bool)>) -> Value {
+    let required: Vec<Value> = fields.iter().rev().filter(|(_, _, r)| *r).map(|(k, _, _)| Value::from(*k)).collect();
+    let properties: Map<String, Value> = fields.into_iter().map(|(k, v, _)| (k.to_string(), v)).collect();
+    serde_json::json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
+}
+
+/// An enumeration's definition: cases with a content as one-field objects,
+/// runs of cases without as one string enumeration.
+pub fn enum_schema(cases: Vec<(&str, Option<Value>)>) -> Value {
+    let mut alternatives: Vec<Value> = Vec::new();
+    let mut names: Vec<Value> = Vec::new();
+    let flush = |names: &mut Vec<Value>, alternatives: &mut Vec<Value>| {
+        if !names.is_empty() {
+            alternatives.push(serde_json::json!({ "type": "string", "enum": std::mem::take(names) }));
+        }
+    };
+    for (name, content) in cases {
+        match content {
+            None => names.push(Value::from(name)),
+            Some(schema) => {
+                flush(&mut names, &mut alternatives);
+                alternatives.push(object_schema(vec![(name, schema, true)]));
+            }
+        }
+    }
+    flush(&mut names, &mut alternatives);
+    if alternatives.len() == 1 {
+        alternatives.pop().unwrap()
+    } else {
+        serde_json::json!({ "oneOf": alternatives })
+    }
+}
+
+/// The two schemas of `catala json-schema --scope S`: of its inputs (`I`)
+/// and of its outputs (`O`).
+pub fn scope_schema<I: JsonSchema, O: JsonSchema>(scope: &str) -> Value {
+    let one = |what: &str, description: &str, root: Value, definitions: Map<String, Value>| {
+        let mut definitions: Vec<(String, Value)> = definitions.into_iter().collect();
+        definitions.sort_by(|a, b| a.0.cmp(&b.0));
+        serde_json::json!({
+            "$schema": "http://json-schema.org/draft-04/schema#",
+            "title": format!("Scope {scope} {what}"),
+            "description": format!("{description} structure of scope {scope}"),
+            "$ref": root["$ref"],
+            "definitions": definitions.into_iter().collect::<Map<String, Value>>(),
+        })
+    };
+    let mut d_in = Map::new();
+    let r_in = I::json_schema(&mut d_in);
+    let mut d_out = Map::new();
+    let r_out = O::json_schema(&mut d_out);
+    Value::Array(vec![one("input", "Input", r_in, d_in), one("output", "Output", r_out, d_out)])
+}
+
+fn bounded_integer() -> Value {
+    serde_json::json!({ "type": "integer", "minimum": -9007199254740992.0, "maximum": 9007199254740992.0 })
+}
+
+impl JsonSchema for bool {
+    fn json_schema(_: &mut Map<String, Value>) -> Value {
+        serde_json::json!({ "type": "boolean" })
+    }
+}
+
+impl JsonSchema for Integer {
+    fn json_schema(d: &mut Map<String, Value>) -> Value {
+        schema_ref("integer", d, |_| serde_json::json!({ "title": "Catala Integer", "oneOf": [bounded_integer(), { "type": "string" }] }))
+    }
+}
+
+impl JsonSchema for Money {
+    fn json_schema(d: &mut Map<String, Value>) -> Value {
+        schema_ref("money", d, |_| {
+            serde_json::json!({ "title": "Catala Money", "oneOf": [bounded_integer(), { "type": "number" }, { "type": "string" }] })
+        })
+    }
+}
+
+impl JsonSchema for Decimal {
+    fn json_schema(d: &mut Map<String, Value>) -> Value {
+        schema_ref("decimal", d, |_| serde_json::json!({ "title": "Catala Decimal", "oneOf": [{ "type": "number" }, { "type": "string" }] }))
+    }
+}
+
+impl JsonSchema for Date {
+    fn json_schema(d: &mut Map<String, Value>) -> Value {
+        schema_ref("date", d, |_| {
+            serde_json::json!({ "title": "Catala Date", "oneOf": [
+                { "type": "string" },
+                { "type": "object", "properties": { "year": { "type": "integer" }, "month": { "type": "integer" }, "day": { "type": "integer" } },
+                  "required": ["day", "month", "year"], "additionalProperties": false }
+            ] })
+        })
+    }
+}
+
+impl JsonSchema for Duration {
+    fn json_schema(d: &mut Map<String, Value>) -> Value {
+        schema_ref("duration", d, |_| {
+            serde_json::json!({ "title": "Catala Duration", "type": "object",
+                "properties": { "years": { "type": "integer" }, "months": { "type": "integer" }, "days": { "type": "integer" } },
+                "additionalProperties": false })
+        })
+    }
+}
+
+impl JsonSchema for crate::CodeLocation {
+    fn json_schema(_: &mut Map<String, Value>) -> Value {
+        serde_json::json!({ "type": "object" })
+    }
+}
+
+impl<T: JsonSchema> JsonSchema for Vec<T> {
+    fn json_schema(d: &mut Map<String, Value>) -> Value {
+        serde_json::json!({ "type": "array", "items": T::json_schema(d) })
+    }
+}
+
+impl<T: JsonSchema> JsonSchema for Option<T> {
+    fn json_schema(d: &mut Map<String, Value>) -> Value {
+        serde_json::json!({ "oneOf": [
+            { "type": "null" },
+            { "type": "string", "enum": ["Absent"] },
+            object_schema(vec![("Present", T::json_schema(d), true)]),
+            T::json_schema(d)
+        ] })
+    }
+}
+
+impl<A, R> JsonSchema for Func<A, R> {
+    fn json_schema(_: &mut Map<String, Value>) -> Value {
+        serde_json::json!({ "title": "function", "not": {} })
+    }
+}
+
+impl JsonSchema for () {
+    fn json_schema(_: &mut Map<String, Value>) -> Value {
+        serde_json::json!({ "type": "null" })
+    }
+}
+
+macro_rules! tuple_schema {
+    ($($t:ident),+) => {
+        impl<$($t: JsonSchema),+> JsonSchema for ($($t,)+) {
+            fn json_schema(d: &mut Map<String, Value>) -> Value {
+                let items = vec![$($t::json_schema(d)),+];
+                let n = items.len();
+                serde_json::json!({ "type": "array", "items": items, "minItems": n, "maxItems": n })
+            }
+        }
+    };
+}
+
+tuple_schema!(A, B);
+tuple_schema!(A, B, C);
+tuple_schema!(A, B, C, D);
+tuple_schema!(A, B, C, D, E);
+tuple_schema!(A, B, C, D, E, F);
+tuple_schema!(A, B, C, D, E, F, G);
+tuple_schema!(A, B, C, D, E, F, G, H);
+
+impl JsonSchema for Month {
+    fn json_schema(d: &mut Map<String, Value>) -> Value {
+        schema_ref("Month", d, |_| {
+            enum_schema(["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].iter().map(|m| (*m, None)).collect())
+        })
+    }
+}
+
+impl JsonSchema for DayOfWeek {
+    fn json_schema(d: &mut Map<String, Value>) -> Value {
+        schema_ref("Day_of_week", d, |_| {
+            enum_schema(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].iter().map(|m| (*m, None)).collect())
+        })
+    }
+}
+
+impl JsonSchema for crate::stdlib::monthyear::MonthYear {
+    fn json_schema(d: &mut Map<String, Value>) -> Value {
+        schema_ref("MonthYear", d, |d| {
+            let fields = vec![("year_number", Integer::json_schema(d), true), ("month_name", Month::json_schema(d), true)];
+            object_schema(fields)
+        })
+    }
+}
+
+impl JsonSchema for crate::stdlib::period::Period {
+    fn json_schema(d: &mut Map<String, Value>) -> Value {
+        schema_ref("Period", d, |d| {
+            let fields = vec![("begin", Date::json_schema(d), true), ("end", Date::json_schema(d), true)];
+            object_schema(fields)
+        })
+    }
+}
