@@ -1,0 +1,5 @@
+error: expected `content`
+ --> tests/compile_fail/catala_parsing_single_error.rs:6:14
+  |
+6 |     output i contents decimal
+  |              ^^^^^^^^

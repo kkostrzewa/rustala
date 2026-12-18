@@ -1,0 +1,5 @@
+error: expected `equals`
+  --> tests/compile_fail/catala_default_typing_or_logical_error.rs:10:32
+   |
+10 |    definition wrong_definition = 1
+   |                                ^
