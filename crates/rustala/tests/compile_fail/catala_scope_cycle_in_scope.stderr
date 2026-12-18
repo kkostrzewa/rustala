@@ -1,0 +1,5 @@
+error: in scope `A`, these variables depend on each other in a cycle: `x`, `y`, `z`
+ --> tests/compile_fail/catala_scope_cycle_in_scope.rs:6:12
+  |
+6 |     output x content integer
+  |            ^

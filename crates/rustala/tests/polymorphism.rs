@@ -71,3 +71,52 @@ mod generic {
         assert!(matches!(last_kept(vec![(false, 1u8)], 2u8), Ok(2)));
     }
 }
+
+/// A call whose result's type variables are partly never determined: those
+/// that only unread parts of the result mention are fixed to `()`.
+mod undetermined {
+    use super::*;
+    use rustala::Date;
+    rustala! {
+      declaration three content (list of anything of type a,
+                                 list of anything of type b,
+                                 optional of anything of type c)
+        depends on dummy content integer
+        equals ([], [], Absent)
+
+      declaration nothing content list of anything of type t
+        depends on dummy content integer
+        equals []
+
+      declaration by_index content list of date equals
+        (three of 0).2 ++ [|2020-01-01|]
+
+      declaration by_tuple content integer equals
+        let (x, y, z) equals three of 0 in
+        number of (y ++ [1; 2])
+
+      declaration unread content integer equals
+        let ignored equals nothing of 0 in
+        7
+
+      declaration scope S:
+        output n content integer
+        output dates content list of date
+
+      scope S:
+        definition n equals
+          let vs equals three of 1 in
+          number of (vs.1 ++ [$1])
+        definition dates equals (three of 2).2
+    }
+
+    #[test]
+    fn derived() {
+        assert_eq!(by_index().unwrap(), vec![rustala::runtime::lit::date("2020", "01", "01")]);
+        assert_eq!(by_tuple().unwrap(), Integer::from(2));
+        assert_eq!(unread().unwrap(), Integer::from(7));
+        let out = s(&SIn {}).unwrap();
+        assert_eq!(out.n, Integer::from(1));
+        assert_eq!(out.dates, Vec::<Date>::new());
+    }
+}

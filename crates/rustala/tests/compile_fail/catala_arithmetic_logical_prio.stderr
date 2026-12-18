@@ -1,0 +1,11 @@
+error: Mixing `and`, `or` and `xor` needs parentheses to say which comes first
+ --> tests/compile_fail/catala_arithmetic_logical_prio.rs:8:60
+  |
+8 |     definition o equals true and (false and true and true) or false
+  |                                                            ^^
+
+error: the other operator
+ --> tests/compile_fail/catala_arithmetic_logical_prio.rs:8:30
+  |
+8 |     definition o equals true and (false and true and true) or false
+  |                              ^^^

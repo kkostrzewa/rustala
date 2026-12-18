@@ -1,0 +1,5 @@
+error: External types can only be declared in modules marked as "external" (> Module <Name> external).
+ --> tests/compile_fail/catala_abstract_not_external.rs:8:26
+  |
+8 |         declaration type Abstract: external
+  |                          ^^^^^^^^

@@ -1,0 +1,11 @@
+error[E0609]: no field `field20` on type `&S`
+  --> tests/compile_fail/catala_default_verbose_errors.rs:32:41
+   |
+32 |    definition o equals wrong_definition.field20
+   |                                         ^^^^^^^ unknown field
+   |
+help: a field with a similar name exists
+   |
+32 -    definition o equals wrong_definition.field20
+32 +    definition o equals wrong_definition.field0
+   |

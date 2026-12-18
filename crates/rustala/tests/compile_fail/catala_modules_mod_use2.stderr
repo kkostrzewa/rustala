@@ -1,0 +1,5 @@
+error: Type Mod_def1.Mod_def is private and cannot be used here: module Mod_def1 declares it outside its `metadata { ... }` blocks
+  --> tests/compile_fail/catala_modules_mod_use2.rs:30:26
+   |
+30 |         output w content Mod_def
+   |                          ^^^^^^^
