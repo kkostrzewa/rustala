@@ -1,0 +1,5 @@
+error: `anything` types are only allowed in the declaration of a top-level definition
+ --> tests/compile_fail/anything_in_scope.rs:4:46
+  |
+4 |     input x content list of anything of type t
+  |                                              ^

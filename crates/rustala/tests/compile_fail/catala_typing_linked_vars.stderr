@@ -1,0 +1,38 @@
+error[E0308]: mismatched types
+  --> tests/compile_fail/catala_typing_linked_vars.rs:5:1
+   |
+ 5 | / rustala::rustala! {
+ 6 | |   declaration many_vars content (list of anything of type a,
+ 7 | |                                  list of anything of type b,
+ 8 | |                                  list of anything of type c,
+...  |
+28 | |     vs.3 ++ vs.4 ++ vs.2
+29 | | }
+   | |_^ expected type parameter `c`, found type parameter `b`
+   |
+   = note: expected type parameter `c`
+              found type parameter `b`
+   = note: a type parameter was expected, but a different one was found; you might be missing a type parameter or trait bound
+   = note: for more information, visit https://doc.rust-lang.org/book/ch10-02-traits.html#traits-as-parameters
+   = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/compile_fail/catala_typing_linked_vars.rs:28:18
+   |
+ 5 | / rustala::rustala! {
+ 6 | |   declaration many_vars content (list of anything of type a,
+ 7 | |                                  list of anything of type b,
+ 8 | |                                  list of anything of type c,
+...  |
+28 | |     vs.3 ++ vs.4 ++ vs.2
+   | |                  ^ expected `&[Date]`, found `&Vec<BigInt>`
+29 | | }
+   | |_- arguments to this function are incorrect
+   |
+   = note: expected reference `&[Date]`
+              found reference `&Vec<num_bigint::bigint::BigInt>`
+note: function defined here
+  --> $WORKSPACE/crates/rustala-runtime/src/list.rs
+   |
+   | pub fn concat<T: Clone>(a: &[T], b: &[T]) -> Vec<T> {
+   |        ^^^^^^

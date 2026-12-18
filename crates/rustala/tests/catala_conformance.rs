@@ -10,7 +10,8 @@
 //! `tests/typing/good/overload`, `tests/name_resolution/good/keywords` and
 //! `tests/stdlib/date`, and the assertion tests of `tests/assertions`,
 //! `tests/trace`, `tests/dec` and `tests/money`, and the list tests of
-//! `tests/array`, `tests/tuples`, `tests/stdlib/list` and `tests/func`.
+//! `tests/array`, `tests/tuples`, `tests/stdlib/list` and `tests/func`, and the
+//! polymorphism (`anything of type t`) tests of `tests/typing`.
 //! Each module names the file it ports.
 //!
 //! Assertions marked "Catala:" check the result recorded in that file's
@@ -2644,6 +2645,90 @@ mod date_uncomparable_duration {
     }
 }
 
+/// tests/typing/good/polymorphism.catala_en, without `many_vars` and `foo`:
+/// `many_vars of 0` leaves the type variables `a`, `d` and `e` undetermined,
+/// which Catala accepts and Rust does not.
+mod typing_polymorphism {
+    use super::*;
+    rustala! {
+      declaration empty content list of anything of type t depends on x content integer equals []
+
+      declaration t1 content list of decimal equals empty of 0
+
+      declaration t2 content list of money equals empty of 0
+
+      declaration not_possible content anything of type t
+        depends on unit content anything of type t0
+        equals content of x among [] such that 0 is minimum
+
+      declaration identity content anything of type t
+        depends on x content anything of type t
+        equals x
+
+      declaration scope S:
+        output a content integer
+        output b content date
+
+      scope S:
+        definition a equals identity of 12
+        definition b equals identity of |2025-01-01|
+
+      declaration pair_to_list content list of anything of type t
+        depends on x content anything of type t,
+                   y content anything of type t
+        equals [x; y]
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn {}).unwrap();
+        assert_eq!(out.a, 12.into());
+        assert_eq!(out.b, rustala::runtime::lit::date("2025", "01", "01"));
+    }
+
+    #[test]
+    fn derived() {
+        assert_eq!(t1().unwrap(), Vec::<Decimal>::new());
+        assert_eq!(t2().unwrap(), Vec::<Money>::new());
+        assert!(matches!(not_possible::<bool, Integer>(true), Err(Error::ListEmpty { .. })));
+        assert_eq!(pair_to_list(true, false).unwrap(), vec![true, false]);
+    }
+}
+
+/// tests/typing/good/var_loop.catala_en
+mod typing_var_loop {
+    use super::*;
+    rustala! {
+      declaration to_tuple_associated_list
+        content list of (integer, anything of type t)
+        depends on l content list of (integer, anything of type t)
+        equals map each p among l to ((to_tuple of p.1), p.2)
+
+      declaration to_tuple
+        content integer
+        depends on p content integer
+        equals p
+
+      declaration sort_
+        content list of (integer, anything of type t)
+        depends on p content list of (integer, anything of type t)
+        equals impossible
+
+      declaration sort_by_date
+        content list of (integer, anything of type t)
+        depends on l content list of (integer, anything of type t)
+        equals
+          sort_ of (to_tuple_associated_list of l)
+    }
+
+    #[test]
+    fn derived() {
+        let l: Vec<(Integer, bool)> = vec![(2.into(), true), (1.into(), false)];
+        assert_eq!(to_tuple_associated_list(l.clone()).unwrap(), l);
+        assert!(matches!(sort_by_date(l), Err(Error::Impossible { .. })));
+    }
+}
+
 /// tests/typing/good/overload.catala_en
 mod typing_overload {
     use super::*;
@@ -3346,8 +3431,7 @@ mod array_aggregation_3 {
 }
 
 /// tests/array/good/arg_extremum.catala_en, scopes `B` without `argmax2`
-/// (`is maximum` on a structure needs `<` on structures) and `C` with
-/// `min_assoc` declared for money rather than `anything of type t`.
+/// (`is maximum` on a structure needs `<` on structures) and `C`.
 mod array_arg_extremum {
     use super::*;
     rustala! {
@@ -3383,8 +3467,8 @@ mod array_arg_extremum {
             or if list empty then S { -- id: -1 --income: $20 })
 
       declaration min_assoc
-        content (integer, money)
-        depends on l content list of (integer, money)
+        content (integer, anything of type t)
+        depends on l content list of (integer, anything of type t)
         equals
           content of (i, x) among l such that i is minimum
 
@@ -3813,14 +3897,13 @@ mod closure_conversion_reduce {
     }
 }
 
-/// tests/func/good/closure_conversion2.catala_en, with `sort_assoc` declared
-/// for money rather than `anything of type t`.
+/// tests/func/good/closure_conversion2.catala_en
 mod closure_conversion2 {
     use super::*;
     rustala! {
       declaration sort_assoc
-        content list of (integer, money)
-        depends on l content list of (integer, money)
+        content list of (integer, anything of type t)
+        depends on l content list of (integer, anything of type t)
         equals
           let (result, remaining) equals
             combine all bnd among l in (acc, rem) initially ([], l)

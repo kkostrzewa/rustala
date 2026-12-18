@@ -150,6 +150,11 @@ impl Parse for Program {
     }
 }
 
+thread_local! {
+    /// Numbers the type variables of bare `anything`s.
+    static FRESH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn parse_type(input: ParseStream) -> Result<Type> {
     if input.peek(syn::token::Paren) {
         let content;
@@ -171,6 +176,19 @@ fn parse_type(input: ParseStream) -> Result<Type> {
     if peek_words(input, &["optional", "of"]) {
         words(input, &["optional", "of"])?;
         return Ok(Type::Optional(Box::new(parse_type(input)?)));
+    }
+    if peek_kw(input, "anything") {
+        let span = kw(input, "anything")?;
+        if peek_words(input, &["of", "type"]) {
+            words(input, &["of", "type"])?;
+            return Ok(Type::Var(name(input, "a type variable")?));
+        }
+        // Each bare `anything` is a type of its own.
+        let n = FRESH.with(|n| {
+            n.set(n.get() + 1);
+            n.get()
+        });
+        return Ok(Type::Var(Ident::new(&format!("anything_{n}"), span)));
     }
     let ident = name(input, "a type")?;
     Ok(match ident.to_string().as_str() {

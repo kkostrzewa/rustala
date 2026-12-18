@@ -33,13 +33,14 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload` and part of `tests/stdlib/date` and `tests/stdlib/list`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload`, the polymorphism tests of `tests/typing`, and part of `tests/stdlib/date` and `tests/stdlib/list`, ported (some of them) | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
 | `crates/rustala/tests/dates.rs` | Dates and durations beyond Catala's tests | Passing |
 | `crates/rustala/tests/assertions.rs` | Assertions beyond Catala's tests | Passing |
 | `crates/rustala/tests/lists.rs` | Lists beyond Catala's tests | Passing |
+| `crates/rustala/tests/polymorphism.rs` | Polymorphic top-level definitions beyond Catala's tests | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
@@ -60,6 +61,13 @@ construct for construct.
   usable from every scope and from each other (not in a cycle, and without
   scope calls, as in Catala). A scope variable, parameter or `let` of the same
   name hides one
+- Polymorphic top-level definitions: `anything of type t` in the types of a
+  top-level definition's parameters and result, as in
+  `declaration identity content anything of type t depends on x content anything of type t equals x`;
+  each bare `anything` is a type of its own. Values of such a type can be
+  passed around, put in lists and tuples, and returned, but not compared or
+  computed with, as in Catala. Structures, enumerations and scope variables
+  cannot use `anything`
 - Scope calls: sub-scopes declared with `sub scope Callee` (or `output sub scope Callee`),
   given inputs with `definition sub.x ...` (labels, exceptions and conditions work as for
   any variable) and read with `sub.y`; and the expression
@@ -126,6 +134,13 @@ compare element by element, a prefix first, as in Catala.
 
 A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
 for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
+A polymorphic one is generic: `anything of type t` is a type parameter
+`t: Clone + 'static`, in the order the variables first appear in the
+parameters, then the result (a bare `anything` is named `anything_<n>`).
+Rust must determine every type parameter at each use: a call such as
+`many_vars of 0` in Catala's `tests/typing/good/polymorphism`, whose result
+mentions type variables that nothing ever fixes, is rejected with "type
+annotations needed", though Catala accepts it.
 It generates `struct ScopeIn`, `struct ScopeOut`, `type Scope = ScopeOut` (Catala's
 name for a scope's result) and `fn scope(&ScopeIn) -> Result<ScopeOut, Error>`.
 Scope calls call that function as `self::scope`, so a program that uses them

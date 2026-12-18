@@ -78,6 +78,7 @@ fn rust_type(ty: &Type) -> TokenStream {
             let result = rust_type(result);
             quote!(#rt::Func<#argument, #result>)
         }
+        Type::Var(name) => quote!(#name),
     }
 }
 
@@ -242,6 +243,7 @@ pub fn generate(program: Program) -> Result<TokenStream> {
             }
         }
     }
+    check_no_type_vars(&structs, &enumerations, &decls)?;
     let mut types = Types::new(&structs.iter().collect::<Vec<_>>(), &enumerations.iter().collect::<Vec<_>>())?;
     types.globals = topdefs.iter().map(|t| (t.name.to_string(), t.ty.clone())).collect();
     types.scope_outputs = decls
@@ -358,6 +360,21 @@ fn check_topdef_cycles(topdefs: &[TopDef]) -> Result<()> {
     Ok(())
 }
 
+/// `anything` types are only for top-level definitions: a structure, an
+/// enumeration or a scope variable has one type.
+fn check_no_type_vars(structs: &[StructDecl], enumerations: &[EnumDecl], decls: &[ScopeDecl]) -> Result<()> {
+    let fields = structs.iter().flat_map(|s| s.fields.iter().map(|(_, t)| t));
+    let cases = enumerations.iter().flat_map(|e| e.cases.iter().filter_map(|(_, t)| t.as_ref()));
+    let vars = decls.iter().flat_map(|d| d.vars.iter().map(|v| &v.ty));
+    match fields.chain(cases).chain(vars).find_map(|t| t.first_var()) {
+        Some(var) => Err(Error::new(
+            var.span(),
+            "`anything` types are only allowed in the declaration of a top-level definition",
+        )),
+        None => Ok(()),
+    }
+}
+
 /// A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
 /// for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
 fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globals: &HashMap<String, &TopDef>) -> Result<TokenStream> {
@@ -374,6 +391,16 @@ fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globa
     let docs = docs_attr(&t.docs);
     let name = &t.name;
     let body = expr(&t.body, &cx, &param_locals(&t.ty))?;
+    let mut vars = Vec::new();
+    t.ty.vars(&mut vars);
+    // Each `anything of type t` is a generic parameter. Values of type `t`
+    // can be copied and kept in functions, and nothing else: as in Catala,
+    // `=`, `<` and arithmetic on them do not typecheck.
+    let generics = if vars.is_empty() {
+        quote!()
+    } else {
+        quote!(<#(#vars: ::core::clone::Clone + 'static),*>)
+    };
     let (params, result) = match t.ty.as_function() {
         Some((params, result)) => {
             let params = params.iter().map(|(name, ty)| {
@@ -386,8 +413,8 @@ fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globa
     };
     Ok(quote! {
         #docs
-        #[allow(unused_variables, unreachable_code, unreachable_patterns, non_snake_case, clippy::redundant_clone, clippy::diverging_sub_expression, clippy::disallowed_names, clippy::question_mark)]
-        pub fn #name(#params) -> ::core::result::Result<#result, #rt::Error> {
+        #[allow(unused_variables, unreachable_code, unreachable_patterns, non_snake_case, clippy::redundant_clone, clippy::diverging_sub_expression, clippy::disallowed_names, clippy::question_mark, non_camel_case_types)]
+        pub fn #name #generics (#params) -> ::core::result::Result<#result, #rt::Error> {
             ::core::result::Result::Ok(#body)
         }
     })
