@@ -360,8 +360,13 @@ the English ones before parsing. A comma that touches a digit on each side
 is a decimal comma (`0,5`); `(0, 5)` is a tuple. Money is written with
 `EUR` after the amount, with spaces between thousands if you like:
 `1 234,56 EUR`. Error messages still name the English keywords. The French
-names of the standard library (`Date.jour_de_la_semaine`, `MoisAnnée`) are
-not translated yet.
+names of the standard library are translated too: modules (`MoisAnnée`,
+`Période`, `Argent`, ...), their functions (`Date.jour_de_la_semaine`),
+the month and weekday constructors (`Mars`, `Lundi`), and the fields of
+its structures (`p.début`, `ma.nom_mois`) unless the program declares a
+field of that name. A program can't use both a module of its own named
+like an English stdlib module and the French name of that stdlib module
+(Catala's `stdlib/multilang` test), since both become the same name.
 
 `if` and `let` can be the right operand of an operator and extend as far
 right as they can: `x + if c then 1 else 0`.

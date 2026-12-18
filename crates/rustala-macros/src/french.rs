@@ -25,6 +25,8 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("champ d ' application", "scope"),
     ("n ' importe quel", "anything"),
     ("ou si liste vide", "or if list empty"),
+    ("en tant que", "as"),
+    ("Usage de", "Using"),
     ("mais en remplaçant", "but replace"),
     ("par ordre croissant", "in increasing order"),
     ("par ordre décroissant", "in decreasing order"),
@@ -91,6 +93,129 @@ const KEYWORDS: &[(&str, &str)] = &[
     ("Présent", "Present"),
 ];
 
+/// Catala's French standard library: module names, and the names inside
+/// each module, from `stdlib/*_fr.catala_fr` against `*_en.catala_en`.
+const STDLIB_MODULES: &[(&str, &str)] = &[
+    ("Date", "Date"),
+    ("Durée", "Duration"),
+    ("Entier", "Integer"),
+    ("Décimal", "Decimal"),
+    ("Argent", "Money"),
+    ("Liste", "List"),
+    ("MoisAnnée", "MonthYear"),
+    ("Période", "Period"),
+];
+
+const STDLIB_NAMES: &[(&str, &str)] = &[
+    // Date
+    ("ajout_arrondi_inférieur", "add_round_down"),
+    ("ajout_arrondi_supérieur", "add_round_up"),
+    ("soustraction_arrondi_inférieur", "sub_round_down"),
+    ("soustraction_arrondi_supérieur", "sub_round_up"),
+    ("depuis_année_mois_jour", "of_year_month_day"),
+    ("vers_année_mois_jour", "to_year_month_day"),
+    ("accès_année", "get_year"),
+    ("accès_mois", "get_month"),
+    ("accès_jour", "get_day"),
+    ("premier_jour_du_mois", "first_day_of_month"),
+    ("dernier_jour_du_mois", "last_day_of_month"),
+    ("premier_jour_de_l_année", "first_day_of_year"),
+    ("dernier_jour_de_l_année", "last_day_of_year"),
+    ("Mois", "Month"),
+    ("mois_vers_entier", "month_to_integer"),
+    ("entier_vers_mois", "integer_to_month"),
+    ("est_assez_âgé_arrondi_inférieur", "is_old_enough_rounding_down"),
+    ("est_assez_âgé_arrondi_supérieur", "is_old_enough_rounding_up"),
+    ("est_assez_jeune_arrondi_inférieur", "is_young_enough_rounding_down"),
+    ("est_assez_jeune_arrondi_supérieur", "is_young_enough_rounding_up"),
+    ("Jour_de_la_semaine", "Day_of_week"),
+    ("jour_de_la_semaine", "day_of_week"),
+    // MonthYear
+    ("MoisAnnée", "MonthYear"),
+    ("depuis_date", "from_date"),
+    ("est_avant_le_mois", "is_before_the_month"),
+    ("est_après_le_mois", "is_after_the_month"),
+    ("est_dans_le_mois", "is_in_the_month"),
+    ("est_avant_ou_pendant_le_mois", "is_before_or_during_month"),
+    ("est_pendant_ou_après_le_mois", "is_during_or_after_month"),
+    // Period
+    ("Période", "Period"),
+    ("depuis_mois_et_année", "of_month_and_year"),
+    ("depuis_année", "of_year"),
+    ("valide", "valid"),
+    ("durée", "duration"),
+    ("sont_adjacentes", "are_adjacent"),
+    ("union", "join"),
+    ("chevauche", "overlaps"),
+    ("englobe", "covers"),
+    ("est_contenue", "is_contained"),
+    ("est_avant", "is_before"),
+    ("est_après", "is_after"),
+    ("trouve_période", "find_period"),
+    ("tri_par_date", "sort_by_date"),
+    ("divise_par_mois", "split_by_month"),
+    ("divise_par_année", "split_by_year"),
+    ("vers_tuple", "to_tuple"),
+    ("vers_tuple_liste_associée", "to_tuple_associated_list"),
+    ("vers_tuple_liste", "to_tuple_list"),
+    ("depuis_tuple", "of_tuple"),
+    ("depuis_tuple_liste_associée", "of_tuple_associated_list"),
+    ("depuis_tuple_liste", "of_tuple_list"),
+    // List
+    ("séquence", "sequence"),
+    ("nième_élément", "nth_element"),
+    ("premier_élément", "first_element"),
+    ("dernier_élément", "last_element"),
+    ("retire_nième_élément", "remove_nth_element"),
+    ("retire_premier_élément", "remove_first_element"),
+    ("retire_dernier_élément", "remove_last_element"),
+    ("inverse", "reverse"),
+    // Integer, Decimal, Money, Duration
+    ("plafond", "ceiling"),
+    ("plancher", "floor"),
+    ("positif", "positive"),
+    ("troncature", "truncate"),
+    ("arrondi_par_excès", "round_by_excess"),
+    ("arrondi_par_défaut", "round_by_default"),
+    ("arrondi_à_la_décimale", "round_to_decimal"),
+    ("somme", "sum"),
+    ("en_excès", "in_excess"),
+    ("en_défaut", "in_default"),
+];
+
+/// The standard library's constructors, which Catala lets a program use
+/// without the module's name.
+const STDLIB_CONSTRUCTORS: &[(&str, &str)] = &[
+    ("Janvier", "January"),
+    ("Février", "February"),
+    ("Mars", "March"),
+    ("Avril", "April"),
+    ("Mai", "May"),
+    ("Juin", "June"),
+    ("Juillet", "July"),
+    ("Août", "August"),
+    ("Septembre", "September"),
+    ("Octobre", "October"),
+    ("Novembre", "November"),
+    ("Décembre", "December"),
+    ("Lundi", "Monday"),
+    ("Mardi", "Tuesday"),
+    ("Mercredi", "Wednesday"),
+    ("Jeudi", "Thursday"),
+    ("Vendredi", "Friday"),
+    ("Samedi", "Saturday"),
+    ("Dimanche", "Sunday"),
+];
+
+/// The fields of the standard library's structures. They are translated
+/// after `.` and `--` only, and only when the program declares no field of
+/// that name itself.
+const STDLIB_FIELDS: &[(&str, &str)] = &[("nom_mois", "month_name"), ("année", "year_number"), ("début", "begin"), ("fin", "end")];
+
+fn lookup(table: &[(&str, &'static str)], name: &str) -> Option<&'static str> {
+    table.iter().find(|(fr, _)| *fr == name).map(|(_, en)| *en)
+}
+
 /// Catala keywords that are the same in both languages need no entry:
 /// `exception`, `structure`, `condition`, `assertion`, `combine`, `type`,
 /// `maximum`, `minimum`, `date`, `impossible`, `Absent`.
@@ -101,7 +226,27 @@ pub fn translate(input: TokenStream) -> TokenStream {
         p.sort_by_key(|(words, _)| std::cmp::Reverse(words.len()));
         p
     };
-    translate_with(input, &phrases)
+    let fields = declared_fields(&input);
+    translate_with(input, &phrases, &fields)
+}
+
+/// The names after `donnée` anywhere in the program: its own fields.
+fn declared_fields(input: &TokenStream) -> Vec<String> {
+    let mut names = Vec::new();
+    let tokens: Vec<TokenTree> = input.clone().into_iter().collect();
+    for pair in tokens.windows(2) {
+        if let [TokenTree::Ident(a), TokenTree::Ident(b)] = pair {
+            if a == "donnée" {
+                names.push(b.to_string());
+            }
+        }
+    }
+    for t in &tokens {
+        if let TokenTree::Group(g) = t {
+            names.extend(declared_fields(&g.stream()));
+        }
+    }
+    names
 }
 
 fn word(t: &TokenTree) -> Option<String> {
@@ -112,11 +257,35 @@ fn word(t: &TokenTree) -> Option<String> {
     }
 }
 
-fn translate_with(input: TokenStream, phrases: &[(Vec<&str>, &str)]) -> TokenStream {
+fn translate_with(input: TokenStream, phrases: &[(Vec<&str>, &str)], fields: &[String]) -> TokenStream {
     let tokens: Vec<TokenTree> = input.into_iter().collect();
     let mut out: Vec<TokenTree> = Vec::new();
     let mut i = 0;
     'tokens: while i < tokens.len() {
+        if let TokenTree::Ident(id) = &tokens[i] {
+            let name = id.to_string();
+            let after_dot = matches!(out.last(), Some(TokenTree::Punct(p)) if p.as_char() == '.');
+            let before_dot = matches!(tokens.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '.');
+            let after_alt = out.len() >= 2
+                && matches!(&out[out.len() - 2..], [TokenTree::Punct(a), TokenTree::Punct(b)] if a.as_char() == '-' && b.as_char() == '-');
+            let module_before = out.len() >= 2
+                && matches!(&out[out.len() - 2], TokenTree::Ident(m) if STDLIB_MODULES.iter().any(|(_, en)| m == en));
+            let english = if before_dot && !after_dot { lookup(STDLIB_MODULES, &name) } else { None }
+                .or_else(|| if after_dot && module_before { lookup(STDLIB_NAMES, &name) } else { None })
+                .or_else(|| lookup(STDLIB_CONSTRUCTORS, &name))
+                .or_else(|| {
+                    if (after_dot || after_alt) && !fields.contains(&name) {
+                        lookup(STDLIB_FIELDS, &name)
+                    } else {
+                        None
+                    }
+                });
+            if let Some(english) = english {
+                out.push(TokenTree::Ident(Ident::new(english, id.span())));
+                i += 1;
+                continue;
+            }
+        }
         // A French keyword or phrase.
         for (words, english) in phrases {
             let matches = words.len() <= tokens.len() - i
@@ -130,7 +299,7 @@ fn translate_with(input: TokenStream, phrases: &[(Vec<&str>, &str)]) -> TokenStr
         }
         match &tokens[i] {
             TokenTree::Group(g) => {
-                let mut group = Group::new(g.delimiter(), translate_with(g.stream(), phrases));
+                let mut group = Group::new(g.delimiter(), translate_with(g.stream(), phrases, fields));
                 group.set_span(g.span());
                 out.push(TokenTree::Group(group));
             }
