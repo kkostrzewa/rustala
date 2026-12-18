@@ -43,6 +43,7 @@ construct for construct.
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
 | `crates/rustala/tests/dates.rs` | Dates and durations beyond Catala's tests | Passing |
+| `crates/rustala/tests/catala_locations.rs` | Catala's `code_location` tests | Passing |
 | `crates/rustala/tests/catala_undefined.rs` | Catala's tests of variables declared but never defined | Passing |
 | `crates/rustala/tests/stdlib.rs` | `Integer`, `Decimal` and `Money` standard library functions beyond Catala's tests | Passing |
 | `crates/rustala/tests/assertions.rs` | Assertions beyond Catala's tests | Passing |
@@ -160,6 +161,11 @@ construct for construct.
   names `Period.Period` unless the program declares its own `Period`. These
   types have `=` and are ordered as Catala orders structures and
   enumerations: field by field (`begin`, then `end`), and by case
+- `code_location` (Rust `rustala::CodeLocation`), and parameters marked
+  `#[implicit_position_argument]` in a top-level function: callers don't
+  pass them, and each call passes its own position (the Rust file, and the
+  line and columns of the function's name, printed as Catala does,
+  `file:line.start-end`)
 - Lists: `[a; b; c]`, `l1 ++ l2`, `l contains e`, `number of l`,
   `exists x among l such that p`, `for all x among l we have p`,
   `map each x among l [such that p] to e`, `list of x among l such that p`,

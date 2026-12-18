@@ -1,0 +1,5 @@
+error: an `#[implicit_position_argument]` must have type `code_location`
+ --> tests/compile_fail/implicit_position_not_location.rs:4:46
+  |
+4 |     depends on #[implicit_position_argument] pos content integer, x content integer
+  |                                              ^^^

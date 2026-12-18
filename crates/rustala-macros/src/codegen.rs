@@ -63,6 +63,7 @@ fn rust_type(ty: &Type) -> TokenStream {
         Type::Boolean => quote!(bool),
         Type::Date => quote!(#rt::Date),
         Type::Duration => quote!(#rt::Duration),
+        Type::Location(_) => quote!(#rt::CodeLocation),
         Type::Named(name) => crate::builtins::type_path(&name.to_string()).unwrap_or_else(|| quote!(#name)),
         Type::Tuple(types) => {
             let types = types.iter().map(rust_type);
@@ -1888,18 +1889,21 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::Call(function, args, span) => {
             let pinned = cx.pinned.take();
             // Like Catala, a function of several parameters may be given one
-            // tuple of its arguments.
+            // tuple of its arguments. Parameters marked
+            // `#[implicit_position_argument]` are not written by the caller.
             let mut arity = args.len();
+            let mut implicit: Vec<bool> = Vec::new();
             if let Some(ty) = cx.types.static_type(function, cx.vars, locals) {
                 let Some((params, _)) = ty.as_function() else {
                     return Err(Error::new(*span, format!("this is not a function: its type is {ty}")));
                 };
-                arity = params.len();
-                let one_tuple = args.len() == 1 && params.len() > 1;
-                if params.len() != args.len() && !one_tuple {
+                implicit = params.iter().map(|(_, t)| matches!(t, Type::Location(true))).collect();
+                arity = Type::explicit_params(params);
+                let one_tuple = args.len() == 1 && arity > 1;
+                if arity != args.len() && !one_tuple {
                     return Err(Error::new(
                         *span,
-                        format!("this function takes {} argument(s) but is given {}", params.len(), args.len()),
+                        format!("this function takes {} argument(s) but is given {}", arity, args.len()),
                     ));
                 }
             }
@@ -1907,20 +1911,36 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             // A top-level function is called directly.
             if let Expr::Var(name) = function.as_ref() {
                 if let Some(t) = cx.global(name, locals).filter(|t| t.ty.as_function().is_some()) {
+                    let length = name.to_string().chars().count() as u32;
+                    let here = quote_spanned!(name.span()=> #rt::CodeLocation::of_name(file!(), line!(), column!(), #length));
+                    // The arguments in parameter order, with each call's own
+                    // position for the implicit parameters.
+                    let with_positions = |explicit: Vec<TokenStream>| -> Vec<TokenStream> {
+                        let mut explicit = explicit.into_iter();
+                        if implicit.is_empty() {
+                            return explicit.collect();
+                        }
+                        implicit
+                            .iter()
+                            .map(|&i| if i { here.clone() } else { explicit.next().expect("as many arguments as explicit parameters") })
+                            .collect()
+                    };
                     let rust_name = &t.rust_name;
                     let name = quote!(#rust_name #pinned);
                     if args.len() == 1 && arity > 1 {
                         let tuple = &args[0];
                         let names: Vec<Ident> = (0..arity).map(|i| format_ident!("arg{i}", span = proc_macro2::Span::mixed_site())).collect();
+                        let all = with_positions(names.iter().map(|n| quote!(#n)).collect());
                         return Ok(quote_spanned! {*span=>
-                            (match { let (#(#names),*) = #tuple; self::#name(#(#names),*) } {
+                            (match { let (#(#names),*) = #tuple; self::#name(#(#all),*) } {
                                 ::core::result::Result::Ok(value) => value,
                                 ::core::result::Result::Err(e) => return ::core::result::Result::Err(e),
                             })
                         });
                     }
+                    let all = with_positions(args);
                     return Ok(quote_spanned! {*span=>
-                        (match self::#name(#(#args),*) {
+                        (match self::#name(#(#all),*) {
                             ::core::result::Result::Ok(value) => value,
                             ::core::result::Result::Err(e) => return ::core::result::Result::Err(e),
                         })

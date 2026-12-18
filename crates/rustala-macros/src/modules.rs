@@ -144,7 +144,7 @@ fn map_json_types(e: &mut Expr, f: &dyn Fn(&mut Ident)) {
 
 fn map_named(ty: &mut Type, f: &dyn Fn(&mut Ident)) {
     match ty {
-        Type::Integer | Type::Decimal | Type::Money | Type::Boolean | Type::Date | Type::Duration | Type::Var(_) => {}
+        Type::Integer | Type::Decimal | Type::Money | Type::Boolean | Type::Date | Type::Duration | Type::Var(_) | Type::Location(_) => {}
         Type::Named(name) => f(name),
         Type::Tuple(types) => types.iter_mut().for_each(|t| map_named(t, f)),
         Type::List(t) | Type::Optional(t) => map_named(t, f),
