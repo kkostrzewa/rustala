@@ -26,7 +26,6 @@ happens.
 | A value whose type nothing determines, such as an unused `Absent`, or `[]` passed to a polymorphic sort key | Rust must choose a concrete type for every value, and Catala doesn't need to | [#13](https://github.com/kkostrzewa/rustala/pull/13) *(open)*: `array/good/sort2` `o4` and `o5` are adapted |
 | A polymorphic call whose result has a type variable nothing determines, in a part of the result that is read (`number of (f of x).1`) | Same reason. Variables that only *unread* parts mention are set to `()` | [#17](https://github.com/kkostrzewa/rustala/pull/17), [#24](https://github.com/kkostrzewa/rustala/pull/24) *(open)*: `compile_fail/poly_undetermined_read.rs` |
 | `=` on an enumeration that has a function in another case (`A = A`) | Rustala generates `=` only for types that contain no function anywhere | [#21](https://github.com/kkostrzewa/rustala/pull/21) *(open)*: `introspection/bad/functions` scope S3a is left out |
-| An `output` that is never defined | Catala only warns. Rustala requires a definition | Found by the survey in [#25](https://github.com/kkostrzewa/rustala/pull/25) *(open)*: `attributes/good/simple`, `typing/good/common` |
 | A scope `Assert` together with a top-level definition `assert` | Both become the Rust function `assert` | `name_resolution/good/conflicts`, noted in [#25](https://github.com/kkostrzewa/rustala/pull/25) |
 
 ## Programs Rustala accepts and Catala rejects
@@ -44,6 +43,7 @@ happens.
 |---|---|---|---|
 | Several failed assertions in one scope | Returns the first, in source order | Reports all of them | [#10](https://github.com/kkostrzewa/rustala/pull/10) *(open)* |
 | `--no-fail-on-assert` | No such mode | Runs on and reports | [#10](https://github.com/kkostrzewa/rustala/pull/10) *(open)*: `assertions/good/ignored` is ported as a failing run |
+| A variable declared but never defined | Compiles. Computing it returns `Error::NoDefinitionApplies` and the program's other scopes run. Until [#28](https://github.com/kkostrzewa/rustala/pull/28), the whole `rustala!` block was rejected | Warns, then fails at run time with "no applicable rule". Same behaviour apart from the warning | [#28](https://github.com/kkostrzewa/rustala/pull/28) *(open)*: `tests/catala_undefined.rs` |
 | Sub-scope evaluation | A sub-scope always runs, even if nothing reads its outputs, so its errors surface | Compiled to strict `let`s. Believed to be the same, about 75% confident | [#6](https://github.com/kkostrzewa/rustala/pull/6) |
 | Several errors at compile time | One at a time (for example, the four duplicate constructors in `enum/bad/duplicate_constructor`) | All at once | [#3](https://github.com/kkostrzewa/rustala/pull/3) / [#4](https://github.com/kkostrzewa/rustala/pull/4) |
 | `Date.day_of_week` of a date before year 1 | From the day count (proleptic Gregorian calendar) | Sakamoto's method with `integer of (year / 4)`, which truncates toward zero and may differ for negative years. Not tested | [#15](https://github.com/kkostrzewa/rustala/pull/15) *(open)* |
