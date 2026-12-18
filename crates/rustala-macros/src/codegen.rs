@@ -842,24 +842,17 @@ fn scope(
     }
 
     // Variables computed inside the scope. A variable with no definition is
-    // accepted only where Catala would not always fail on it: a context
-    // variable (the caller may supply it), a condition (false by default) or
-    // an internal variable that nothing reads (Catala only warns).
-    // Sub-scopes are always called, as Catala does.
+    // computed when it is an output or something reads it: as in Catala,
+    // computing it is then an error (`NoDefinitionApplies`) unless it is a
+    // context variable the caller supplies or a condition (false by
+    // default). Catala only warns about it at compile time, and runs the
+    // program's other scopes. An internal variable that nothing reads is
+    // not computed. Sub-scopes are always called, as Catala does.
     let mut computed: Vec<Node> = Vec::new();
     for var in decl.vars.iter().filter(|v| v.kind != VarKind::Input) {
         let name = var.name.to_string();
         let defined = by_var.contains_key(&name);
         if defined || var.context || var.condition || var.kind == VarKind::Output || reads_anywhere.contains(&name) {
-            if !defined && !var.context && !var.condition {
-                return Err(Error::new(
-                    var.name.span(),
-                    format!(
-                        "`{}` is declared in scope `{}` but never defined, so computing the scope would always fail",
-                        var.display(), decl.name
-                    ),
-                ));
-            }
             computed.push(Node::Var(var));
         }
     }

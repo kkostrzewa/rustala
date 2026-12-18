@@ -628,3 +628,41 @@ mod monomorphisation_context_var {
         assert!(!test_xor(&TestXorIn { t: Some(false) }).unwrap().t);
     }
 }
+
+/// tests/default/bad/empty.catala_en: Catala runs it and fails because `y`
+/// has no definition.
+mod default_bad_empty {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x content integer
+        output y content boolean
+
+      scope A:
+        definition x equals 1
+    }
+
+    /// Catala: "no applicable rule to define this variable in this
+    /// situation", for `y`.
+    #[test]
+    fn catala() {
+        assert_eq!(a(&AIn {}).map(|_| ()), Err(Error::NoDefinitionApplies { variable: "y" }));
+    }
+}
+
+/// tests/scope/bad/nothing.catala_en: Catala accepts it with a warning, and
+/// computing the scope fails because `bar` has no definition.
+mod scope_bad_nothing {
+    use super::*;
+    rustala! {
+      declaration scope Foo2:
+        output bar content integer
+    }
+
+    /// derived: Catala's test only typechecks it (with a warning) and
+    /// prints a program that fails with NoValue.
+    #[test]
+    fn derived() {
+        assert_eq!(foo2(&Foo2In {}).map(|_| ()), Err(Error::NoDefinitionApplies { variable: "bar" }));
+    }
+}

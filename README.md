@@ -42,6 +42,7 @@ construct for construct.
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
 | `crates/rustala/tests/dates.rs` | Dates and durations beyond Catala's tests | Passing |
+| `crates/rustala/tests/catala_undefined.rs` | Catala's tests of variables declared but never defined | Passing |
 | `crates/rustala/tests/stdlib.rs` | `Integer`, `Decimal` and `Money` standard library functions beyond Catala's tests | Passing |
 | `crates/rustala/tests/assertions.rs` | Assertions beyond Catala's tests | Passing |
 | `crates/rustala/tests/lists.rs` | Lists beyond Catala's tests | Passing |
@@ -202,7 +203,12 @@ These follow Catala and are checked against Catala's own tests
 - Definitions in the same group whose consequences are the same expression do not
   conflict (Catala merges them). Different consequences that apply together conflict.
 - A `condition` is false unless a rule applies.
-- An internal variable that is never defined and never read is accepted.
+- A variable that is declared but never defined is accepted, as in Catala
+  (which warns). If the scope computes it (an output, or a variable
+  something reads) the scope returns `Error::NoDefinitionApplies`, unless
+  it is a `context` variable the caller supplies or a `condition` (false by
+  default); an undefined function fails when called. The program's other
+  scopes are unaffected.
 - `integer / integer` is an exact `decimal` (`10 / 3` is 10/3, not 3), as are
   `decimal / decimal` and `money / money`.
 - Division by zero returns `Error::DivisionByZero` with the line of the division.
@@ -256,7 +262,7 @@ because a macro cannot emit warnings on stable Rust.
 Checked at compile time: unknown scopes, variables and labels; a definition of
 an input; an exception to itself, to an unknown label, or `exception` with zero
 or several unlabelled definitions; cycles between exceptions and between
-variables; an output, or an internal variable that is read, with no definition;
+variables;
 money with more than 2 decimal places; `==`; a date literal that is not a
 calendar day; a decimal number of days, months or years; two rounding modes
 in one scope; and an unknown `Date.` or `Duration.` function. For scope calls (each tested
@@ -289,6 +295,9 @@ A value whose type Catala leaves open, such as `Absent` or `[]` that nothing
 else constrains, is rejected because Rust must pick a type for it.
 
 ## Differences from Catala syntax
+
+Every known difference from Catala, not only syntax, is listed in
+[docs/catala-differences.md](docs/catala-differences.md).
 
 Everything inside a `rustala!` block is Catala syntax except:
 
