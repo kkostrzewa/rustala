@@ -41,13 +41,37 @@ impl FromStr for Decimal {
     }
 }
 
+/// Digits printed after the decimal point, not counting leading zeros, as
+/// Catala's `test-scope` prints decimals.
+const DECIMAL_DIGITS: usize = 6;
+
 impl fmt::Display for Decimal {
+    /// Formats as Catala does: `4.0`, `0.25`, `-1.5`, and at most 6 digits
+    /// after the leading zeros of the fractional part, with `…` when the
+    /// number goes on: `0.142857…` for 1/7. (Catala also groups the
+    /// fractional digits in threes, `0.142,857…`; Rustala does not.)
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.0.is_integer() {
-            write!(f, "{}", self.0.numer())
-        } else {
-            write!(f, "{}/{}", self.0.numer(), self.0.denom())
+        let sign = if self.0.is_negative() { "-" } else { "" };
+        let abs = self.0.abs();
+        let (numer, denom) = (abs.numer(), abs.denom());
+        let whole = numer / denom;
+        let mut rest = numer % denom;
+        if rest.is_zero() {
+            return write!(f, "{sign}{whole}.0");
         }
+        let mut digits = String::new();
+        let mut significant = 0;
+        while !rest.is_zero() && significant < DECIMAL_DIGITS {
+            rest *= 10;
+            let digit = &rest / denom;
+            rest = &rest % denom;
+            if significant > 0 || !digit.is_zero() {
+                significant += 1;
+            }
+            digits.push_str(&digit.to_string());
+        }
+        let more = if rest.is_zero() { "" } else { "…" };
+        write!(f, "{sign}{whole}.{digits}{more}")
     }
 }
 
@@ -208,6 +232,17 @@ mod tests {
         assert_eq!(&Money::from_cents(1) * &half, Money::from_cents(1));
         assert_eq!(&Money::from_cents(-1) * &half, Money::from_cents(-1));
         assert_eq!(&Money::from_cents(10001) * &Decimal::percent(30), Money::from_cents(3000));
+    }
+
+    #[test]
+    fn prints_decimals_as_catala() {
+        let d = |s: &str| s.parse::<Decimal>().unwrap().to_string();
+        assert_eq!(d("4"), "4.0");
+        assert_eq!(d("-1.25"), "-1.25");
+        assert_eq!(d("84.648665"), "84.648665");
+        assert_eq!(d("0.005"), "0.005");
+        assert_eq!(Decimal(BigRational::new(1.into(), 7.into())).to_string(), "0.142857…");
+        assert_eq!(Decimal(BigRational::new((-1).into(), 300.into())).to_string(), "-0.00333333…");
     }
 
     #[test]

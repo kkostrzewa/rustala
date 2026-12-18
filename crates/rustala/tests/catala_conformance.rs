@@ -2644,9 +2644,7 @@ mod date_uncomparable_duration {
     }
 }
 
-/// tests/typing/good/overload.catala_en: the `o_*` definitions. Its
-/// `assertion`s repeat them with typed operators (`+!`, `+^`, ...), which
-/// Rustala does not have.
+/// tests/typing/good/overload.catala_en
 mod typing_overload {
     use super::*;
     rustala! {
@@ -2692,6 +2690,20 @@ mod typing_overload {
           i1 >  i2 or  x1 >  x2 or  m1 >  m2 or  d1 >  d2 or  t1 >  t2 or
           i1 >= i2 or  x1 >= x2 or  m1 >= m2 or  d1 >= d2 or  t1 >= t2
           )
+
+        assertion o_i = -i1 +! i2 -! i1 *! i2 *! (i1 +! i2)
+        assertion o_x = -.x1 +. x2 -. x1 *. x2 /. (x1 +. x2) *. (i1 /! i2)
+        assertion o_m = -$m1 +$ m2 -$ m1 *$ x2 / (m1 *$ x1 /$ m2) +$ m1 / x2 + m1 * i1 + m2 / i2
+        assertion o_d = -^d1 +^ d2 -^ d1 *^ i2
+        assertion o_t = t1 +@ d1 +@ (t2 -@ t1) +@ d1
+        assertion o_b = (
+          i1 <!  i2 and x1 <.  x2 and m1 <$  m2 and d1 <^  d2 and t1 <@  t2 and
+          i1 <=! i2 and x1 <=. x2 and m1 <=$ m2 and d1 <=^ d2 and t1 <=@ t2 and
+          not (
+          i1 >!  i2 or  x1 >.  x2 or  m1 >$  m2 or  d1 >^  d2 or  t1 >@  t2 or
+          i1 >=! i2 or  x1 >=. x2 or  m1 >=$ m2 or  d1 >=^ d2 or  t1 >=@ t2
+          )
+        )
     }
 
     #[test]
@@ -3636,19 +3648,21 @@ mod array_fold {
     }
 }
 
-/// tests/stdlib/list.catala_en: `Tsequence` without `o2` (it needs `money
-/// of`), `Tremove_nth_element` and `Treverse`. `Tnth_element` and the
+/// tests/stdlib/list.catala_en: `Tsequence`, `Tremove_nth_element` and `Treverse`. `Tnth_element` and the
 /// first/last element functions return an `optional`, not supported yet.
 mod stdlib_list {
     use super::*;
     rustala! {
       declaration scope Tsequence:
         output o1 content list of integer
+        output o2 content list of money
         output o3 content list of integer
         output o4 content list of integer
 
       scope Tsequence:
         definition o1 equals List.sequence of 3, 6
+        definition o2 equals
+          map each x among List.sequence of -1, 1 to money of x
         definition o3 equals List.sequence of 3, 3
         definition o4 equals List.sequence of 3, -3
 
@@ -3687,6 +3701,7 @@ mod stdlib_list {
     fn catala() {
         let out = tsequence(&TsequenceIn {}).unwrap();
         assert_eq!((out.o1, out.o3, out.o4), (ints(&[3, 4, 5, 6]), ints(&[3]), ints(&[])));
+        assert_eq!(out.o2, cents(&[-100, 0, 100]));
         let out = tremove_nth_element(&Tremove_nth_elementIn {}).unwrap();
         assert_eq!(out.o1, cents(&[10100, 10300]));
         assert_eq!(out.o2, decs(&["12.2", "13.3", "14.4"]));
@@ -3863,5 +3878,89 @@ mod tuples {
     #[test]
     fn catala() {
         assert_eq!(test(&TestIn {}).unwrap().o, (date("2001-01-03"), "6.0".parse().unwrap()));
+    }
+}
+
+/// tests/arithmetic/good/rounding.catala_en
+mod arithmetic_rounding {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output o condition
+
+      scope A:
+        assertion (money of -0.015 = -$$0.02)
+        assertion (money of -0.011 = -$$0.01)
+        assertion (money of -0.005 = -$$0.01)
+        assertion (money of -0.001 = $0.00)
+        assertion (money of 0.000 = $0.00)
+        assertion (money of 0.001 = $0.00)
+        assertion (money of 0.005 = $0.01)
+        assertion (money of 0.011 = $0.01)
+        assertion (money of 0.015 = $0.02)
+        assertion (money of 15 = $15)
+
+        assertion (-0.015 * $1 = -$$0.02)
+        assertion (-0.011 * $1 = -$$0.01)
+        assertion (-0.005 * $1 = -$$0.01)
+        assertion (-0.001 * $1 = $0.00)
+        assertion (0.000 * $1 = $0.00)
+        assertion (0.001 * $1 = $0.00)
+        assertion (0.005 * $1 = $0.01)
+        assertion (0.011 * $1 = $0.01)
+        assertion (0.015 * $1 = $0.02)
+
+        assertion (round of (-$$1.5) = -$$2)
+        assertion (round of (-$$1.1) = -$$1)
+        assertion (round of (-$$0.5) = -$$1)
+        assertion (round of (-$$0.1) = $0)
+        assertion (round of $0.0 = $0)
+        assertion (round of $0.1 = $0)
+        assertion (round of $0.5 = $1)
+        assertion (round of $1.1 = $1)
+        assertion (round of $1.5 = $2)
+
+        assertion (round of (-1.5) = -2.0)
+        assertion (round of (-1.1) = -1.0)
+        assertion (round of (-0.5) = -1.0)
+        assertion (round of (-0.1) = 0.0)
+        assertion (round of 0.0 = 0.0)
+        assertion (round of 0.1 = 0.0)
+        assertion (round of 0.5 = 1.0)
+        assertion (round of 1.1 = 1.0)
+        assertion (round of 1.5 = 2.0)
+
+        assertion (integer of 1.5 = 1)
+        assertion (integer of -42.443 = -42)
+        assertion (integer of $23.65 = 24)
+    }
+
+    #[test]
+    fn catala() {
+        assert!(!a(&AIn {}).unwrap().o);
+    }
+}
+
+/// tests/dec/good/rounding.catala_en
+mod dec_rounding {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x content decimal
+        output y content decimal
+        output x1 content decimal
+        output y1 content decimal
+
+      scope A:
+        definition x equals 84.648665
+        definition y equals 4.368297
+        definition x1 equals round of x
+        definition y1 equals round of y
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!((out.x1, out.y1), ("85.0".parse().unwrap(), "4.0".parse().unwrap()));
     }
 }

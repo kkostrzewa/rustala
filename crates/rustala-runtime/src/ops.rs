@@ -400,6 +400,76 @@ pub fn decimal_of<T: ToDecimal>(value: &T) -> Decimal {
     value.to_decimal()
 }
 
+/// `integer of e`: a `decimal` truncated towards zero, or `money` rounded to
+/// the nearest unit, halves away from zero, as Catala's runtime does
+/// (`integer_of_decimal` and `integer_of_money`).
+#[diagnostic::on_unimplemented(message = "Catala has no `integer of` a `{Self}`", label = "not a decimal or money")]
+pub trait ToInteger {
+    fn to_integer(&self) -> BigInt;
+}
+
+impl ToInteger for Decimal {
+    fn to_integer(&self) -> BigInt {
+        self.0.to_integer()
+    }
+}
+
+impl ToInteger for Money {
+    fn to_integer(&self) -> BigInt {
+        BigRational::new(self.cents().clone(), BigInt::from(100)).round().to_integer()
+    }
+}
+
+pub fn integer_of<T: ToInteger>(value: &T) -> BigInt {
+    value.to_integer()
+}
+
+/// `money of e`: a `decimal` rounded to the nearest cent, halves away from
+/// zero, or an `integer` number of units.
+#[diagnostic::on_unimplemented(message = "Catala has no `money of` a `{Self}`", label = "not a decimal or integer")]
+pub trait ToMoney {
+    fn to_money(&self) -> Money;
+}
+
+impl ToMoney for Decimal {
+    fn to_money(&self) -> Money {
+        Money::from_cents((&self.0 * BigRational::from_integer(BigInt::from(100))).round().to_integer())
+    }
+}
+
+impl ToMoney for BigInt {
+    fn to_money(&self) -> Money {
+        Money::from_units(self.clone())
+    }
+}
+
+pub fn money_of<T: ToMoney>(value: &T) -> Money {
+    value.to_money()
+}
+
+/// `round of e`: a `decimal` or `money` to the nearest whole number (unit of
+/// money), halves away from zero.
+#[diagnostic::on_unimplemented(message = "Catala cannot `round` a `{Self}`", label = "not a decimal or money")]
+pub trait Round {
+    fn round(&self) -> Self;
+}
+
+impl Round for Decimal {
+    fn round(&self) -> Decimal {
+        Decimal(self.0.round())
+    }
+}
+
+impl Round for Money {
+    fn round(&self) -> Money {
+        Money::from_units(self.to_integer())
+    }
+}
+
+pub fn round<T: Round>(value: &T) -> T {
+    value.round()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
