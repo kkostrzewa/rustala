@@ -1,0 +1,5 @@
+error: exceptions to `x` form a cycle: base_x → exception_exception_x → exception_x → base_x
+ --> tests/compile_fail/catala_exceptions_cycle.rs:7:11
+  |
+7 |     label base_x
+  |           ^^^^^^

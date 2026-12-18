@@ -39,6 +39,10 @@ pub enum VarKind {
 #[derive(Clone)]
 pub struct ScopeVar {
     pub kind: VarKind,
+    /// `context`: the caller may supply the value, overriding the scope's definitions.
+    pub context: bool,
+    /// Declared as `condition`: a boolean that is false unless a rule says otherwise.
+    pub condition: bool,
     pub name: Ident,
     pub ty: Type,
 }
@@ -57,14 +61,22 @@ pub struct ScopeBlock {
     pub definitions: Vec<Def>,
 }
 
-/// `[label l] [exception l] definition x [under condition c consequence] equals e`
+/// `[label l] [exception [l]] definition x [under condition c consequence] equals e`,
+/// or the same with `rule x ... [not] fulfilled`.
 pub struct Def {
     pub label: Option<Ident>,
-    pub exception: Option<Ident>,
+    pub exception: Option<Exception>,
     pub variable: Ident,
     pub condition: Option<Expr>,
     pub consequence: Expr,
     /// Span of the first keyword, used for the source line.
+    pub span: Span,
+}
+
+/// `exception l`, or `exception` alone: an exception to the variable's only
+/// unlabelled definition.
+pub struct Exception {
+    pub label: Option<Ident>,
     pub span: Span,
 }
 

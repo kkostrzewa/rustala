@@ -1,0 +1,5 @@
+error: a definition cannot be an exception to itself
+ --> tests/compile_fail/catala_self_exception.rs:8:15
+  |
+8 |     exception base_y
+  |               ^^^^^^

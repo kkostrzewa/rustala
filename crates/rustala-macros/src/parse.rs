@@ -14,8 +14,8 @@ use crate::ast::*;
 
 /// Words that cannot be used as variable names in an expression.
 const KEYWORDS: &[&str] = &[
-    "declaration", "structure", "scope", "data", "content", "input", "internal", "output",
-    "label", "exception", "definition", "under", "condition", "consequence", "equals",
+    "declaration", "structure", "scope", "data", "content", "input", "internal", "output", "context",
+    "label", "exception", "definition", "rule", "under", "condition", "consequence", "equals", "fulfilled",
     "if", "then", "else", "and", "or", "not", "true", "false",
 ];
 
@@ -126,21 +126,35 @@ fn parse_scope_decl(input: ParseStream, docs: Vec<String>) -> Result<ScopeDecl> 
     input.parse::<Token![:]>()?;
     let mut vars = Vec::new();
     loop {
-        let kind = if peek_kw(input, "input") {
-            VarKind::Input
+        let (kind, context) = if peek_kw(input, "input") {
+            kw(input, "input")?;
+            (VarKind::Input, false)
         } else if peek_kw(input, "internal") {
-            VarKind::Internal
+            kw(input, "internal")?;
+            (VarKind::Internal, false)
         } else if peek_kw(input, "output") {
-            VarKind::Output
+            kw(input, "output")?;
+            (VarKind::Output, false)
         } else if peek_kw(input, "context") {
-            return Err(input.error("`context` variables are not supported yet"));
+            kw(input, "context")?;
+            if peek_kw(input, "output") {
+                kw(input, "output")?;
+                (VarKind::Output, true)
+            } else {
+                (VarKind::Internal, true)
+            }
         } else {
             break;
         };
-        Ident::parse_any(input)?;
         let var = self::name(input, "a variable name")?;
-        kw(input, "content")?;
-        vars.push(ScopeVar { kind, name: var, ty: parse_type(input)? });
+        let (ty, condition) = if peek_kw(input, "condition") {
+            kw(input, "condition")?;
+            (Type::Boolean, true)
+        } else {
+            kw(input, "content")?;
+            (parse_type(input)?, false)
+        };
+        vars.push(ScopeVar { kind, context, condition, name: var, ty });
     }
     Ok(ScopeDecl { docs, name, vars })
 }
@@ -150,11 +164,11 @@ fn parse_scope_block(input: ParseStream, docs: Vec<String>) -> Result<ScopeBlock
     let name = name(input, "a scope name")?;
     input.parse::<Token![:]>()?;
     let mut definitions = Vec::new();
-    while peek_kw(input, "label") || peek_kw(input, "exception") || peek_kw(input, "definition") {
+    while ["label", "exception", "definition", "rule"].iter().any(|k| peek_kw(input, k)) {
         definitions.push(parse_def(input)?);
     }
-    if peek_kw(input, "rule") || peek_kw(input, "assertion") {
-        return Err(input.error("`rule` and `assertion` are not supported yet"));
+    if peek_kw(input, "assertion") {
+        return Err(input.error("`assertion` is not supported yet"));
     }
     Ok(ScopeBlock { docs, name, definitions })
 }
@@ -168,12 +182,22 @@ fn parse_def(input: ParseStream) -> Result<Def> {
         None
     };
     let exception = if peek_kw(input, "exception") {
-        kw(input, "exception")?;
-        Some(name(input, "the label of the definition this is an exception to")?)
+        let span = kw(input, "exception")?;
+        let label = if peek_kw(input, "definition") || peek_kw(input, "rule") {
+            None
+        } else {
+            Some(name(input, "the label of the definition this is an exception to")?)
+        };
+        Some(Exception { label, span })
     } else {
         None
     };
-    kw(input, "definition")?;
+    let is_rule = peek_kw(input, "rule");
+    if is_rule {
+        kw(input, "rule")?;
+    } else {
+        kw(input, "definition")?;
+    }
     let variable = name(input, "a variable name")?;
     let condition = if peek_kw(input, "under") {
         kw(input, "under")?;
@@ -184,8 +208,20 @@ fn parse_def(input: ParseStream) -> Result<Def> {
     } else {
         None
     };
-    kw(input, "equals")?;
-    let consequence = parse_expr(input)?;
+    let consequence = if is_rule {
+        let span = input.span();
+        let fulfilled = if peek_kw(input, "not") {
+            kw(input, "not")?;
+            false
+        } else {
+            true
+        };
+        kw(input, "fulfilled")?;
+        Expr::Bool(fulfilled, span)
+    } else {
+        kw(input, "equals")?;
+        parse_expr(input)?
+    };
     Ok(Def { label, exception, variable, condition, consequence, span })
 }
 

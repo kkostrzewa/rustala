@@ -115,34 +115,69 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock]) -> Result<TokenStream> {
                     format!("`{}` is an input of scope `{}` and cannot be defined inside it", def.variable, decl.name),
                 ));
             }
+            if var.condition && !matches!(def.consequence, Expr::Bool(..)) {
+                return Err(Error::new(
+                    def.variable.span(),
+                    format!("`{}` is a condition: define it with `rule {} ... fulfilled`", def.variable, def.variable),
+                ));
+            }
             by_var.entry(def.variable.to_string()).or_default().push(Located { def, law: law.clone() });
         }
     }
 
-    let computed: Vec<&ScopeVar> = decl.vars.iter().filter(|v| v.kind != VarKind::Input).collect();
-    for var in &computed {
-        if !by_var.contains_key(&var.name.to_string()) {
-            return Err(Error::new(
-                var.name.span(),
-                format!("`{}` is declared in scope `{}` but never defined", var.name, decl.name),
-            ));
+    let mut reads_anywhere: Vec<String> = Vec::new();
+    for defs in by_var.values() {
+        for l in defs {
+            let mut reads = Vec::new();
+            if let Some(c) = &l.def.condition {
+                c.variables(&mut reads);
+            }
+            l.def.consequence.variables(&mut reads);
+            reads_anywhere.extend(reads.into_iter().map(|r| r.to_string()));
         }
     }
-    check_labels(&by_var)?;
+
+    // Variables computed inside the scope. A variable with no definition is
+    // accepted only where Catala would not always fail on it: a context
+    // variable (the caller may supply it), a condition (false by default) or
+    // an internal variable that nothing reads (Catala only warns).
+    let mut computed: Vec<&ScopeVar> = Vec::new();
+    for var in decl.vars.iter().filter(|v| v.kind != VarKind::Input) {
+        let name = var.name.to_string();
+        let defined = by_var.contains_key(&name);
+        if defined || var.context || var.condition || var.kind == VarKind::Output || reads_anywhere.contains(&name) {
+            if !defined && !var.context && !var.condition {
+                return Err(Error::new(
+                    var.name.span(),
+                    format!(
+                        "`{}` is declared in scope `{}` but never defined, so computing the scope would always fail",
+                        var.name, decl.name
+                    ),
+                ));
+            }
+            computed.push(var);
+        }
+    }
+
     let order = evaluation_order(decl, &computed, &by_var)?;
 
     let in_name = format_ident!("{}In", decl.name);
     let out_name = format_ident!("{}Out", decl.name);
     let fn_name = snake_case(&decl.name);
-    let field = |kind: VarKind| {
-        decl.vars.iter().filter(move |v| v.kind == kind).map(|v| {
-            let name = &v.name;
-            let ty = rust_type(&v.ty);
+    let in_fields = decl.vars.iter().filter(|v| v.kind == VarKind::Input || v.context).map(|v| {
+        let name = &v.name;
+        let ty = rust_type(&v.ty);
+        if v.context {
+            quote!(pub #name: ::core::option::Option<#ty>)
+        } else {
             quote!(pub #name: #ty)
-        })
-    };
-    let in_fields = field(VarKind::Input);
-    let out_fields = field(VarKind::Output);
+        }
+    });
+    let out_fields = decl.vars.iter().filter(|v| v.kind == VarKind::Output).map(|v| {
+        let name = &v.name;
+        let ty = rust_type(&v.ty);
+        quote!(pub #name: #ty)
+    });
     let input_bindings = decl.vars.iter().filter(|v| v.kind == VarKind::Input).map(|v| {
         let name = &v.name;
         let ty = rust_type(&v.ty);
@@ -153,10 +188,30 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock]) -> Result<TokenStream> {
         let name = &var.name;
         let name_str = name.to_string();
         let ty = rust_type(&var.ty);
-        let tree = definition_tree(&by_var[&name_str], &vars)?;
-        computations.push(quote! {
-            let #name: #ty = #rt::resolve(#name_str, &#tree)?;
-        });
+        let defined = match by_var.get(&name_str) {
+            Some(defs) => {
+                let mut tree = definition_tree(&name_str, defs, &vars)?;
+                if var.condition {
+                    let span = var.name.span();
+                    let info = quote_spanned! {span=>
+                        #rt::SourceInfo { label: ::core::option::Option::None, law: "", file: file!(), line: line!() }
+                    };
+                    tree = quote!(#rt::Group::new(vec![#rt::Definition::always(#info, "false", || ::core::result::Result::Ok(false))]).with_exceptions(vec![#tree]));
+                }
+                quote!(#rt::resolve(#name_str, &#tree)?)
+            }
+            None if var.condition => quote!(false),
+            None => quote!(return ::core::result::Result::Err(#rt::Error::NoDefinitionApplies { variable: #name_str })),
+        };
+        let value = if var.context {
+            quote!(match &input.#name {
+                ::core::option::Option::Some(value) => value.clone(),
+                ::core::option::Option::None => #defined,
+            })
+        } else {
+            defined
+        };
+        computations.push(quote! { let #name: #ty = #value; });
     }
     let outputs = decl.vars.iter().filter(|v| v.kind == VarKind::Output).map(|v| &v.name);
 
@@ -170,7 +225,7 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock]) -> Result<TokenStream> {
         }
     }
     let fn_docs = docs_attr(&fn_docs);
-    let in_doc = format!(" Inputs of scope `{}`.", decl.name);
+    let in_doc = format!(" Inputs of scope `{}`. A `context` variable is `None` unless the caller overrides it.", decl.name);
     let out_doc = format!(" Outputs of scope `{}`.", decl.name);
 
     Ok(quote! {
@@ -183,85 +238,13 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock]) -> Result<TokenStream> {
         pub struct #out_name { #(#out_fields,)* }
 
         #fn_docs
-        #[allow(unused_variables, clippy::redundant_clone)]
+        #[allow(unused_variables, unreachable_code, clippy::redundant_clone, clippy::diverging_sub_expression)]
         pub fn #fn_name(input: &#in_name) -> ::core::result::Result<#out_name, #rt::Error> {
             #(#input_bindings)*
             #(#computations)*
             ::core::result::Result::Ok(#out_name { #(#outputs,)* })
         }
     })
-}
-
-/// Each label belongs to one variable, its definitions agree on what they are
-/// an exception to, that target exists, and exceptions do not form a cycle.
-fn check_labels(by_var: &BTreeMap<String, Vec<Located>>) -> Result<()> {
-    let mut owner: HashMap<String, (&str, &Ident)> = HashMap::new();
-    for (var, defs) in by_var {
-        for l in defs {
-            if let Some(label) = &l.def.label {
-                if let Some((other, first)) = owner.get(&label.to_string()) {
-                    if *other != var.as_str() {
-                        let mut err = Error::new(
-                            label.span(),
-                            format!("label `{label}` is already used for `{other}`; a label belongs to one variable"),
-                        );
-                        err.combine(Error::new(first.span(), "first used here"));
-                        return Err(err);
-                    }
-                } else {
-                    owner.insert(label.to_string(), (var.as_str(), label));
-                }
-            }
-        }
-    }
-    for (var, defs) in by_var {
-        let mut target_of: HashMap<String, Option<String>> = HashMap::new();
-        for l in defs {
-            if let Some(target) = &l.def.exception {
-                match owner.get(&target.to_string()) {
-                    None => return Err(Error::new(target.span(), format!("no definition has the label `{target}`"))),
-                    Some((other, _)) if *other != var.as_str() => {
-                        return Err(Error::new(
-                            target.span(),
-                            format!("label `{target}` belongs to `{other}`, but this defines `{var}`"),
-                        ))
-                    }
-                    Some(_) => {}
-                }
-            }
-            if let Some(label) = &l.def.label {
-                let target = l.def.exception.as_ref().map(|t| t.to_string());
-                match target_of.get(&label.to_string()) {
-                    Some(previous) if *previous != target => {
-                        return Err(Error::new(
-                            label.span(),
-                            format!("definitions labelled `{label}` must all be exceptions to the same label"),
-                        ))
-                    }
-                    _ => {
-                        target_of.insert(label.to_string(), target);
-                    }
-                }
-            }
-        }
-        for l in defs {
-            let Some(start) = &l.def.label else { continue };
-            let mut seen = vec![start.to_string()];
-            let mut current = start.to_string();
-            while let Some(Some(next)) = target_of.get(&current) {
-                if seen.contains(next) {
-                    seen.push(next.clone());
-                    return Err(Error::new(
-                        start.span(),
-                        format!("exceptions form a cycle: {}", seen.join(" → ")),
-                    ));
-                }
-                seen.push(next.clone());
-                current = next.clone();
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Computed variables ordered so that each comes after the ones it reads.
@@ -273,7 +256,7 @@ fn evaluation_order<'a>(
     let mut deps: HashMap<String, Vec<String>> = HashMap::new();
     for var in computed {
         let mut reads = Vec::new();
-        for l in &by_var[&var.name.to_string()] {
+        for l in by_var.get(&var.name.to_string()).into_iter().flatten() {
             if let Some(c) = &l.def.condition {
                 c.variables(&mut reads);
             }
@@ -309,20 +292,118 @@ fn evaluation_order<'a>(
     Ok(order)
 }
 
-/// The `Group` tree for one variable: base definitions at the root, and each
-/// label's exceptions nested under it.
-fn definition_tree(defs: &[Located], vars: &HashMap<String, &ScopeVar>) -> Result<TokenStream> {
+/// A group of definitions at one level of a variable's exception tree.
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum GroupId {
+    /// Unlabelled definitions that are not exceptions.
+    Base,
+    /// Definitions with this label.
+    Label(String),
+    /// Unlabelled exceptions to this group.
+    ExceptionsTo(Box<GroupId>),
+}
+
+/// What a definition's `exception` clause points to.
+fn target_of(l: &Located) -> Option<GroupId> {
+    l.def.exception.as_ref().map(|e| match &e.label {
+        Some(label) => GroupId::Label(label.to_string()),
+        None => GroupId::Base,
+    })
+}
+
+fn group_of(l: &Located) -> GroupId {
+    match (&l.def.label, target_of(l)) {
+        (Some(label), _) => GroupId::Label(label.to_string()),
+        (None, None) => GroupId::Base,
+        (None, Some(target)) => GroupId::ExceptionsTo(Box::new(target)),
+    }
+}
+
+/// The `Group` tree for one variable, after checking its labels and exceptions
+/// the way Catala does.
+fn definition_tree(variable: &str, defs: &[Located], vars: &HashMap<String, &ScopeVar>) -> Result<TokenStream> {
     let rt = rt();
 
-    let mut labels: Vec<String> = Vec::new();
+    // Groups in order of first appearance, with their definitions and parent.
+    let mut groups: Vec<(GroupId, Vec<&Located>, Option<GroupId>)> = Vec::new();
     for l in defs {
-        if let Some(label) = &l.def.label {
-            if !labels.contains(&label.to_string()) {
-                labels.push(label.to_string());
+        let id = group_of(l);
+        let parent = target_of(l);
+        match groups.iter_mut().find(|(g, ..)| *g == id) {
+            Some((_, members, existing_parent)) => {
+                if *existing_parent != parent {
+                    let label = l.def.label.as_ref().unwrap();
+                    return Err(Error::new(
+                        label.span(),
+                        format!("definitions labelled `{label}` must all be exceptions to the same label"),
+                    ));
+                }
+                members.push(l);
+            }
+            None => groups.push((id, vec![l], parent)),
+        }
+    }
+
+    // Every exception points to a group of this variable.
+    for l in defs {
+        let Some(exception) = &l.def.exception else { continue };
+        match &exception.label {
+            Some(target) => {
+                if l.def.label.as_ref() == Some(target) {
+                    return Err(Error::new(target.span(), "a definition cannot be an exception to itself"));
+                }
+                let id = GroupId::Label(target.to_string());
+                if !groups.iter().any(|(g, ..)| *g == id) {
+                    return Err(Error::new(
+                        target.span(),
+                        format!("unknown label for the variable `{variable}`: `{target}`"),
+                    ));
+                }
+            }
+            None => {
+                let base = groups.iter().find(|(g, ..)| *g == GroupId::Base).map(|(_, m, _)| m.len()).unwrap_or(0);
+                if base == 0 {
+                    return Err(Error::new(
+                        exception.span,
+                        format!("this exception has no unlabelled definition of `{variable}` to apply to"),
+                    ));
+                }
+                if base > 1 {
+                    return Err(Error::new(
+                        exception.span,
+                        format!(
+                            "this exception could apply to any of the {base} unlabelled definitions of `{variable}`; use labels to say which"
+                        ),
+                    ));
+                }
             }
         }
     }
-    let target = |l: &Located| l.def.exception.as_ref().map(|t| t.to_string());
+
+    // Labels must not form a cycle of exceptions.
+    for (start, members, _) in &groups {
+        let GroupId::Label(_) = start else { continue };
+        let mut path = vec![start.clone()];
+        let mut current = start.clone();
+        while let Some((_, _, Some(parent))) = groups.iter().find(|(g, ..)| *g == current) {
+            if path.contains(parent) {
+                path.push(parent.clone());
+                let names: Vec<String> = path
+                    .iter()
+                    .map(|g| match g {
+                        GroupId::Label(l) => l.clone(),
+                        _ => "?".into(),
+                    })
+                    .collect();
+                return Err(Error::new(
+                    members[0].def.label.as_ref().unwrap().span(),
+                    format!("exceptions to `{variable}` form a cycle: {}", names.join(" → ")),
+                ));
+            }
+            path.push(parent.clone());
+            current = parent.clone();
+        }
+    }
 
     let definition = |l: &Located| -> Result<TokenStream> {
         let label = match &l.def.label {
@@ -337,66 +418,40 @@ fn definition_tree(defs: &[Located], vars: &HashMap<String, &ScopeVar>) -> Resul
             #rt::SourceInfo { label: #label, law: #law, file: file!(), line: line!() }
         };
         let consequence = expr(&l.def.consequence, vars)?;
+        let key = consequence.to_string();
         Ok(match &l.def.condition {
             Some(condition) => {
                 let condition = expr(condition, vars)?;
-                quote!(#rt::Definition::new(#info, || ::core::result::Result::Ok(#condition), || ::core::result::Result::Ok(#consequence)))
+                quote!(#rt::Definition::new(#info, #key, || ::core::result::Result::Ok(#condition), || ::core::result::Result::Ok(#consequence)))
             }
-            None => quote!(#rt::Definition::always(#info, || ::core::result::Result::Ok(#consequence))),
+            None => quote!(#rt::Definition::always(#info, #key, || ::core::result::Result::Ok(#consequence))),
         })
     };
 
-    // Exceptions to `parent`: labelled groups targeting it, then its unlabelled exceptions as one group.
-    fn group_for(
-        parent: Option<&str>,
-        own: Vec<TokenStream>,
-        defs: &[Located],
-        labels: &[String],
-        target: &dyn Fn(&Located) -> Option<String>,
+    fn build(
+        parent: Option<&GroupId>,
+        groups: &[(GroupId, Vec<&Located>, Option<GroupId>)],
         definition: &dyn Fn(&Located) -> Result<TokenStream>,
-    ) -> Result<TokenStream> {
+    ) -> Result<Vec<TokenStream>> {
         let rt = self::rt();
-        let mut exceptions = Vec::new();
-        for label in labels {
-            let first = defs.iter().find(|l| l.def.label.as_ref().is_some_and(|x| x == label)).unwrap();
-            if target(first).as_deref() == parent && parent.is_some() {
-                let own = defs
-                    .iter()
-                    .filter(|l| l.def.label.as_ref().is_some_and(|x| x == label))
-                    .map(definition)
-                    .collect::<Result<Vec<_>>>()?;
-                exceptions.push(group_for(Some(label), own, defs, labels, target, definition)?);
+        let mut out = Vec::new();
+        for (id, members, group_parent) in groups {
+            // `ExceptionsTo` groups hang under their target; others under their `exception` target.
+            let actual_parent = match id {
+                GroupId::ExceptionsTo(target) => Some(target.as_ref()),
+                _ => group_parent.as_ref(),
+            };
+            if actual_parent != parent {
+                continue;
             }
+            let own = members.iter().map(|l| definition(l)).collect::<Result<Vec<_>>>()?;
+            let children = build(Some(id), groups, definition)?;
+            out.push(quote!(#rt::Group::new(vec![#(#own),*]).with_exceptions(vec![#(#children),*])));
         }
-        if let Some(parent) = parent {
-            let unlabelled = defs
-                .iter()
-                .filter(|l| l.def.label.is_none() && target(l).as_deref() == Some(parent))
-                .map(definition)
-                .collect::<Result<Vec<_>>>()?;
-            if !unlabelled.is_empty() {
-                exceptions.push(quote!(#rt::Group::new(vec![#(#unlabelled),*])));
-            }
-        }
-        Ok(quote!(#rt::Group::new(vec![#(#own),*]).with_exceptions(vec![#(#exceptions),*])))
+        Ok(out)
     }
 
-    let mut roots = Vec::new();
-    for label in &labels {
-        let mine: Vec<&Located> = defs.iter().filter(|l| l.def.label.as_ref().is_some_and(|x| x == label)).collect();
-        if target(mine[0]).is_none() {
-            let own = mine.into_iter().map(definition).collect::<Result<Vec<_>>>()?;
-            roots.push(group_for(Some(label), own, defs, &labels, &target, &definition)?);
-        }
-    }
-    let base: Vec<TokenStream> = defs
-        .iter()
-        .filter(|l| l.def.label.is_none() && l.def.exception.is_none())
-        .map(definition)
-        .collect::<Result<_>>()?;
-    if !base.is_empty() {
-        roots.push(quote!(#rt::Group::new(vec![#(#base),*])));
-    }
+    let mut roots = build(None, &groups, &definition)?;
     Ok(match roots.len() {
         1 => roots.pop().unwrap(),
         _ => quote!(#rt::Group::new(vec![]).with_exceptions(vec![#(#roots),*])),
