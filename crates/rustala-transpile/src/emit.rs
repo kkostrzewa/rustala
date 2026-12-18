@@ -329,7 +329,22 @@ pub fn emit(program: &Program, header: &str) -> (String, Vec<String>) {
 
 /// Rustala's name for the Rust module that holds Catala module `name`.
 pub fn module_dir(name: &str) -> String {
-    mangle(&name.to_lowercase())
+    mangle(&module_name(name).to_lowercase())
+}
+
+/// A module name as Rust can read it: Catala allows `-` (`Conflicts-module`).
+fn module_name(name: &str) -> String {
+    let s: String = name
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    mangle(&s)
 }
 
 /// The Rust source of a program and the modules it uses, each module in its
@@ -365,7 +380,7 @@ pub fn emit_modules(
             .collect();
         text.push_str(&format!(
             "\n/// {}\npub mod {name} {{\n    use rustala::rustala;\n\n    rustala! {{\n{body}    }}\n}}\n",
-            p.root.display()
+            p.root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
         ));
         root = name;
     }
@@ -384,15 +399,15 @@ fn emit_body(program: &Program) -> (String, Vec<String>) {
             } else {
                 ""
             };
-            directives.push(format!("> Module {}{external}", mangle(m)));
+            directives.push(format!("> Module {}{external}", module_name(m)));
         }
         for (m, alias) in &program.uses {
             if program.missing.contains(m) {
                 continue;
             }
             directives.push(match alias {
-                Some(a) => format!("> Using {} as {}", mangle(m), mangle(a)),
-                None => format!("> Using {}", mangle(m)),
+                Some(a) => format!("> Using {} as {}", module_name(m), module_name(a)),
+                None => format!("> Using {}", module_name(m)),
             });
         }
         for d in directives {

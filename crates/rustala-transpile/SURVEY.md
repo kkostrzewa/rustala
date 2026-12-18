@@ -10,7 +10,7 @@ Run on 2026-12-18 with `survey.sh`: catala-examples at `39006e63`, Catala's
 | [catala-examples](https://github.com/CatalaLang/catala-examples) | 59 | 5 | 23 | 38 of 38 pass |
 | Catala's `tests/*/good` | 178 | 89 | 130 | 142 of 142 pass |
 
-A program is a file no other file includes; a project's tests inline its
+The table above is from before PRs 13–31. A program is a file no other file includes; a project's tests inline its
 module, so the 10 `aides_logement` and 7 `impot_revenu` programs share most
 of their code. Every file transpiles; failures are all `rustala!` errors.
 Test scopes are the `#[test]` scopes that need no input: each is called and
@@ -58,30 +58,33 @@ Seven failures name no missing feature:
 - `modules/good/mod_use_context`, `name_resolution/good/ambiguous_constr`:
   inlining modules puts two modules' names in one scope.
 
-## Across the rest of the open PR tree
+## On all open PRs combined
 
-The open PRs #13–#24 form branches that conflict with one another (README,
-`ast.rs`, `codegen.rs`, `parse.rs`), so they cannot be surveyed together.
-Each leaf, surveyed on its own (catala-examples / Catala's tests):
+PRs 10–31 restacked into one line (tip: PR 31, scope conditions), merged
+with main and this PR, transpiled with `--modules`, every feature above
+counted as supported:
 
-| Leaf branch (PRs) | Examples compile | Tests compile |
+| Corpus | Programs | Compile | Catala test scopes |
+|---|---|---|---|
+| catala-examples | 59 | 28 | 39 of 39 pass |
+| Catala's `tests/*/good` | 178 | 162 | 176 of 176 pass |
+
+What still fails, by first error:
+
+| Cause | Examples | Tests |
 |---|---|---|
-| #22 (#13, #14, #19, #22) | 23 | 139 |
-| #20 (#13, #15, #18, #20) | 23 | 136 |
-| #24 (#13, #17, #24) | 23 | 138 |
-| #21 (#14, #16, #21) | 23 | 140 |
-| #23 (#14, #16, #23) | 23 | 140 |
+| Constructor wrongly reported ambiguous between a local enumeration and a used module's enumeration of the same name (`SituationObligationScolaire`) | 13 (`aides_logement`, `allocations_familiales`) | 1 |
+| External modules: their functions must be written in Rust by hand | 13 (`impot_revenu`, `dotation_globale_fonctionnement`, `asp/aide_fibre`) | 5 |
+| Ordering on the standard library's `Period` ("cannot order values of type `Period`") | 5 (`us_tax_code`, `asp/bcae7`) | 2 |
+| `optional` type inference ("type annotations needed" on `Absent`) | | 2 |
+| `code_location` | | 2 |
+| French stdlib type unqualified (`Période`) | | 1 |
+| Polymorphic `let` (`poly_letin`: mismatched types) | | 1 |
+| External `Text` used in an expression (follows from external modules) | | 2 |
 
-No leaf compiles more examples than #10–#12 because every remaining example
-needs features from two branches, or one no PR adds. Features no open PR
-adds, ranked by catala-examples programs:
-
-1. `scope S under condition c:`: 23 programs, 4 projects (all of
-   `allocations_familiales`; with `Money.max`, all of `us_tax_code`; also
-   `aides_logement`, `impot_revenu`).
-2. External modules (`> Module M external`, functions written outside
-   Catala): 16 programs, 3 projects.
-3. Accepting an output that is never defined (Catala warns): 2 tests.
+So the next fixes, by programs freed: constructor resolution across
+modules (13 examples), external modules for the examples (13, needing Rust
+code or stubs), then ordering `Period` (5).
 
 The per-program tables, with each program's first error, are in
 [survey/](survey/).
