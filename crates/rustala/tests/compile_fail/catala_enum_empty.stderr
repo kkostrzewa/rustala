@@ -1,0 +1,5 @@
+error: No cases defined for enumeration Foo. Please define at least one.
+ --> tests/compile_fail/catala_enum_empty.rs:4:27
+  |
+4 |   declaration enumeration Foo:
+  |                           ^^^

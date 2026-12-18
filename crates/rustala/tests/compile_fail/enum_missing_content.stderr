@@ -1,0 +1,5 @@
+error: the constructor Case1 of E needs content of type integer: `Case1 content ...`
+  --> tests/compile_fail/enum_missing_content.rs:12:25
+   |
+12 |     definition e equals Case1
+   |                         ^^^^^

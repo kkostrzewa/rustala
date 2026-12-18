@@ -1,0 +1,5 @@
+error: The name of this constructor has not been defined before (it's probably a typographical error). Maybe you wanted to write: "Case1" or "Case2"?
+  --> tests/compile_fail/catala_enum_quick_pattern_fail.rs:16:40
+   |
+16 |     definition y equals x with pattern Case3
+   |                                        ^^^^^

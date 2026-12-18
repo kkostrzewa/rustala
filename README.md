@@ -33,26 +33,35 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception` and `tests/default` programs, ported | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default` and `tests/enum` programs, ported | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
 ## What `rustala!` supports
 
 - `declaration structure` with `data` fields
+- `declaration enumeration` with `-- Case` and `-- Case content <type>` cases
 - `declaration scope` with `input`, `internal`, `output`, `context` and
   `context output` variables, declared with `content <type>` or `condition`
-- Types `integer`, `decimal`, `money`, `boolean` and declared structures
+- Types `integer`, `decimal`, `money`, `boolean`, tuples such as `(money, integer)`,
+  and declared structures and enumerations
 - `scope` blocks, several per scope, with `label`, `exception <label>`,
   `exception` alone (an exception to the variable's only unlabelled definition),
   `definition x equals e`, `definition x under condition c consequence equals e`
   and `rule x [under condition c consequence] [not] fulfilled`
 - Expressions: `+ - * /`, `= != < <= > >=`, `and or not`, `if then else`,
   field access, and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`
+- Enumerations: constructors `Case`, `Enum.Case`, `Case content e`;
+  `match e with pattern -- Case content x : ... -- A or B : ... -- anything : ...`;
+  `e with pattern Case content x and <condition on x>`, also with `(A or B)`;
+  `impossible`; tuples `(a, b)` and `t.1`
 
 It generates `struct ScopeIn`, `struct ScopeOut` and `fn scope(&ScopeIn) -> Result<ScopeOut, Error>`.
 `ScopeIn` holds the inputs, and each `context` variable as an `Option`: `Some`
 overrides the scope's definitions, `None` uses them.
+An enumeration becomes a Rust `enum` whose cases hold their content as one
+value: `-- Two content (money, integer)` is `Two((Money, Integer))`.
+Reaching `impossible` returns `Error::Impossible`.
 
 ## Semantics
 
@@ -74,13 +83,22 @@ Checked at compile time: unknown scopes, variables and labels; a definition of
 an input; an exception to itself, to an unknown label, or `exception` with zero
 or several unlabelled definitions; cycles between exceptions and between
 variables; an output, or an internal variable that is read, with no definition;
-money with more than 2 decimal places; `==`. Rust's type checker catches type errors
+money with more than 2 decimal places; `==`. For enumerations, the checks
+Catala makes before running (each tested in `compile_fail/catala_enum_*.rs`):
+an enumeration with no cases or a case declared twice; an unknown or ambiguous
+constructor; a constructor of one enumeration in a `match` or `with pattern`
+on a variable of another; cases from two enumerations in one `match`; a case
+matched twice; a missing case without `anything`; `anything` that is not the
+last case or is the only one; a pattern binding the wrong number of
+variables, the same variable twice, or different variables (or types) in the
+alternatives of an or-pattern. Rust's type checker catches type errors
 (`integer * decimal`), and the error points at the operator, but the message
 names Rust types such as `BigInt`.
 
-Not supported yet: `assertion`, structure literals, enumerations
-and `match`, lists, dates and durations, calling one scope from another,
-`decimal of` and other conversions.
+Not supported yet: `assertion`, structure literals, lists, `optional`
+(`Present`/`Absent`), dates and durations, calling one scope from another,
+`decimal of`, `integer of` and other conversions, and attributes such as
+`#[error.message = "..."]` on `impossible`.
 
 ## Differences from Catala syntax
 
@@ -94,7 +112,8 @@ Everything inside a `rustala!` block is Catala syntax except:
 
 `$20,000.50` reaches the macro as `$`, `20`, `,`, `000.50`. A comma followed by
 exactly three digits is read as a thousands separator, so a list such as
-`[$1, 200]` would be misread once lists exist.
+`[$1, 200]` would be misread once lists exist. The tuple `($1, 200)` is
+already misread the same way.
 
 ## Open questions
 

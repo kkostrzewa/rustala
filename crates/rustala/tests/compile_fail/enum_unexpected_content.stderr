@@ -1,0 +1,5 @@
+error: the constructor Case2 of E has no content
+  --> tests/compile_fail/enum_unexpected_content.rs:12:25
+   |
+12 |     definition e equals Case2 content 3
+   |                         ^^^^^

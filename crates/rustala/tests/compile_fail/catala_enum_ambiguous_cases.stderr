@@ -1,0 +1,5 @@
+error: This constructor name is ambiguous, it can belong to E or F. Disambiguate it by prefixing it with the enum name.
+  --> tests/compile_fail/catala_enum_ambiguous_cases.rs:14:25
+   |
+14 |     definition e equals Case1
+   |                         ^^^^^

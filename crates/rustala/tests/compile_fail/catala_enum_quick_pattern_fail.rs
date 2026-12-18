@@ -1,0 +1,18 @@
+// Ported from Catala tests/enum/bad/quick_pattern_fail.catala_en (Apache-2.0).
+// Catala: The name of this constructor has not been defined before (it's probably a
+// typographical error). Maybe you wanted to write: "Case1" or "Case2"?
+rustala::rustala! {
+  declaration enumeration E:
+    -- Case1 content integer
+    -- Case2
+
+  declaration scope A:
+    context x content E
+    context y content boolean
+    context z content boolean
+
+  scope A:
+    definition x equals Case1 content 2
+    definition y equals x with pattern Case3
+}
+fn main() {}

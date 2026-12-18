@@ -16,11 +16,39 @@ use crate::ast::*;
 const KEYWORDS: &[&str] = &[
     "declaration", "structure", "scope", "data", "content", "input", "internal", "output", "context",
     "label", "exception", "definition", "rule", "under", "condition", "consequence", "equals", "fulfilled",
-    "if", "then", "else", "and", "or", "not", "true", "false",
+    "if", "then", "else", "and", "or", "not", "true", "false", "enumeration", "match", "with", "pattern",
+    "anything", "impossible",
 ];
 
 fn peek_kw(input: ParseStream, kw: &str) -> bool {
     input.cursor().ident().is_some_and(|(ident, _)| ident == kw)
+}
+
+/// `--`, which starts an enumeration case or a match arm. Rust sees two `-`.
+fn peek_alt(input: ParseStream) -> bool {
+    let Some((first, rest)) = input.cursor().punct() else { return false };
+    first.as_char() == '-'
+        && first.spacing() == proc_macro2::Spacing::Joint
+        && rest.punct().is_some_and(|(second, _)| second.as_char() == '-')
+}
+
+fn alt(input: ParseStream) -> Result<Span> {
+    if !peek_alt(input) {
+        return Err(input.error("expected `--`"));
+    }
+    let span = input.parse::<Token![-]>()?.span;
+    input.parse::<Token![-]>()?;
+    Ok(span)
+}
+
+/// Catala tells constructors from variables by case: constructors, like
+/// enumeration and structure names, start with a capital letter.
+fn is_uident(ident: &Ident) -> bool {
+    ident.to_string().chars().next().is_some_and(|c| c.is_uppercase())
+}
+
+fn peek_uident(input: ParseStream) -> bool {
+    input.cursor().ident().is_some_and(|(ident, _)| is_uident(&ident))
 }
 
 fn kw(input: ParseStream, kw: &str) -> Result<Span> {
@@ -77,10 +105,12 @@ impl Parse for Program {
                 kw(input, "declaration")?;
                 if peek_kw(input, "structure") {
                     items.push(Item::Structure(parse_structure(input, docs)?));
+                } else if peek_kw(input, "enumeration") {
+                    items.push(Item::Enumeration(parse_enumeration(input, docs)?));
                 } else if peek_kw(input, "scope") {
                     items.push(Item::ScopeDecl(parse_scope_decl(input, docs)?));
                 } else {
-                    return Err(input.error("expected `structure` or `scope` after `declaration`"));
+                    return Err(input.error("expected `structure`, `enumeration` or `scope` after `declaration`"));
                 }
             } else if peek_kw(input, "scope") {
                 items.push(Item::ScopeBlock(parse_scope_block(input, docs)?));
@@ -93,6 +123,19 @@ impl Parse for Program {
 }
 
 fn parse_type(input: ParseStream) -> Result<Type> {
+    if input.peek(syn::token::Paren) {
+        let content;
+        syn::parenthesized!(content in input);
+        let mut types = vec![parse_type(&content)?];
+        while content.peek(Token![,]) {
+            content.parse::<Token![,]>()?;
+            types.push(parse_type(&content)?);
+        }
+        if !content.is_empty() {
+            return Err(content.error("expected `,` or `)`"));
+        }
+        return Ok(if types.len() == 1 { types.pop().unwrap() } else { Type::Tuple(types) });
+    }
     let ident = name(input, "a type")?;
     Ok(match ident.to_string().as_str() {
         "integer" => Type::Integer,
@@ -118,6 +161,118 @@ fn parse_structure(input: ParseStream, docs: Vec<String>) -> Result<StructDecl> 
         fields.push((field, parse_type(input)?));
     }
     Ok(StructDecl { docs, name, fields })
+}
+
+fn parse_enumeration(input: ParseStream, docs: Vec<String>) -> Result<EnumDecl> {
+    kw(input, "enumeration")?;
+    let name = name(input, "an enumeration name")?;
+    input.parse::<Token![:]>()?;
+    let mut cases = Vec::new();
+    while peek_alt(input) {
+        alt(input)?;
+        let case = constructor_name(input)?;
+        let content = if peek_kw(input, "content") {
+            kw(input, "content")?;
+            Some(parse_type(input)?)
+        } else {
+            None
+        };
+        cases.push((case, content));
+    }
+    if cases.is_empty() {
+        return Err(syn::Error::new(
+            name.span(),
+            format!("No cases defined for enumeration {name}. Please define at least one."),
+        ));
+    }
+    Ok(EnumDecl { docs, name, cases })
+}
+
+fn constructor_name(input: ParseStream) -> Result<Ident> {
+    if !peek_uident(input) {
+        return Err(input.error("expected a constructor: a name starting with a capital letter"));
+    }
+    Ident::parse_any(input)
+}
+
+/// `Case` or `Enum.Case`.
+fn parse_constructor(input: ParseStream) -> Result<Constructor> {
+    let first = constructor_name(input)?;
+    if input.peek(Token![.]) {
+        let fork = input.fork();
+        fork.parse::<Token![.]>()?;
+        if peek_uident(&fork) {
+            input.parse::<Token![.]>()?;
+            let case = constructor_name(input)?;
+            return Ok(Constructor { enumeration: Some(first), case });
+        }
+    }
+    Ok(Constructor { enumeration: None, case: first })
+}
+
+/// `Case`, `Case content x` or `Case content (x, y)`.
+fn parse_pattern(input: ParseStream) -> Result<Pattern> {
+    let constructor = parse_constructor(input)?;
+    let binding = if peek_kw(input, "content") {
+        kw(input, "content")?;
+        if input.peek(syn::token::Paren) {
+            let span = input.span();
+            let content;
+            syn::parenthesized!(content in input);
+            let mut names = vec![name(&content, "a variable name")?];
+            while content.peek(Token![,]) {
+                content.parse::<Token![,]>()?;
+                names.push(name(&content, "a variable name")?);
+            }
+            if !content.is_empty() {
+                return Err(content.error("expected `,` or `)`"));
+            }
+            if names.len() == 1 {
+                Binding::One(names.pop().unwrap())
+            } else {
+                Binding::Tuple(names, span)
+            }
+        } else {
+            Binding::One(name(input, "a variable name")?)
+        }
+    } else {
+        Binding::None
+    };
+    Ok(Pattern { constructor, binding })
+}
+
+/// `p1 or p2 or ...`.
+fn parse_patterns(input: ParseStream) -> Result<Vec<Pattern>> {
+    let mut patterns = vec![parse_pattern(input)?];
+    while peek_kw(input, "or") {
+        kw(input, "or")?;
+        patterns.push(parse_pattern(input)?);
+    }
+    Ok(patterns)
+}
+
+fn parse_match(input: ParseStream) -> Result<Expr> {
+    let span = kw(input, "match")?;
+    let scrutinee = parse_expr(input)?;
+    kw(input, "with")?;
+    kw(input, "pattern")?;
+    let mut arms = Vec::new();
+    while peek_alt(input) {
+        let span = alt(input)?;
+        let patterns = if peek_kw(input, "anything") {
+            kw(input, "anything")?;
+            Vec::new()
+        } else {
+            parse_patterns(input)?
+        };
+        input.parse::<Token![:]>()?;
+        let body = parse_expr(input)?;
+        arms.push(Arm { patterns, body, span });
+    }
+    if arms.is_empty() {
+        return Err(input.error("expected `--`: a match needs at least one case"));
+    }
+    Ok(Expr::Match(Box::new(scrutinee), arms, span))
 }
 
 fn parse_scope_decl(input: ParseStream, docs: Vec<String>) -> Result<ScopeDecl> {
@@ -250,12 +405,25 @@ fn parse_or(input: ParseStream) -> Result<Expr> {
 }
 
 fn parse_and(input: ParseStream) -> Result<Expr> {
-    let mut left = parse_not(input)?;
+    let mut left = parse_and_operand(input)?;
     while peek_kw(input, "and") {
         let span = kw(input, "and")?;
-        left = Expr::Binary(BinOp::And, Box::new(left), Box::new(parse_not(input)?), span);
+        left = Expr::Binary(BinOp::And, Box::new(left), Box::new(parse_and_operand(input)?), span);
     }
     Ok(left)
+}
+
+/// In `e with pattern C content x and x > 1`, everything after `and` can read
+/// `x` (Catala's `and` is right-associative).
+fn parse_and_operand(input: ParseStream) -> Result<Expr> {
+    let mut operand = parse_not(input)?;
+    if let Expr::TestPattern(_, patterns, condition @ None, _) = &mut operand {
+        if patterns.iter().any(|p| !p.binding.names().is_empty()) && peek_kw(input, "and") {
+            kw(input, "and")?;
+            *condition = Some(Box::new(parse_and(input)?));
+        }
+    }
+    Ok(operand)
 }
 
 fn parse_not(input: ParseStream) -> Result<Expr> {
@@ -303,7 +471,7 @@ fn parse_additive(input: ParseStream) -> Result<Expr> {
         let op = if input.peek(Token![+]) {
             input.parse::<Token![+]>()?;
             BinOp::Add
-        } else if input.peek(Token![-]) && !input.peek(Token![->]) {
+        } else if input.peek(Token![-]) && !input.peek(Token![->]) && !peek_alt(input) {
             input.parse::<Token![-]>()?;
             BinOp::Sub
         } else {
@@ -314,7 +482,7 @@ fn parse_additive(input: ParseStream) -> Result<Expr> {
 }
 
 fn parse_multiplicative(input: ParseStream) -> Result<Expr> {
-    let mut left = parse_unary(input)?;
+    let mut left = parse_with(input)?;
     loop {
         let span = input.span();
         let op = if input.peek(Token![*]) {
@@ -326,33 +494,91 @@ fn parse_multiplicative(input: ParseStream) -> Result<Expr> {
         } else {
             return Ok(left);
         };
-        left = Expr::Binary(op, Box::new(left), Box::new(parse_unary(input)?), span);
+        left = Expr::Binary(op, Box::new(left), Box::new(parse_with(input)?), span);
     }
 }
 
+/// `e with pattern p` and `e with pattern (p1 or p2)`.
+fn parse_with(input: ParseStream) -> Result<Expr> {
+    let expr = parse_unary(input)?;
+    // `match e with pattern -- ...` also has `with pattern`, followed by `--`.
+    let fork = input.fork();
+    let is_test = kw(&fork, "with").is_ok() && kw(&fork, "pattern").is_ok() && !peek_alt(&fork);
+    if !is_test {
+        return Ok(expr);
+    }
+    let span = kw(input, "with")?;
+    kw(input, "pattern")?;
+    let patterns = if input.peek(syn::token::Paren) {
+        let content;
+        syn::parenthesized!(content in input);
+        let patterns = parse_patterns(&content)?;
+        if !content.is_empty() {
+            return Err(content.error("expected `or` or `)`"));
+        }
+        patterns
+    } else {
+        vec![parse_pattern(input)?]
+    };
+    Ok(Expr::TestPattern(Box::new(expr), patterns, None, span))
+}
+
 fn parse_unary(input: ParseStream) -> Result<Expr> {
-    if input.peek(Token![-]) {
+    if input.peek(Token![-]) && !peek_alt(input) {
         let span = input.parse::<Token![-]>()?.span;
         return Ok(Expr::Neg(Box::new(parse_unary(input)?), span));
     }
     let mut expr = parse_primary(input)?;
     while input.peek(Token![.]) {
         input.parse::<Token![.]>()?;
-        let field = name(input, "a field name")?;
-        expr = Expr::Field(Box::new(expr), field);
+        if input.peek(LitInt) || input.peek(LitFloat) {
+            // `t.1`, or `t.1.2`, which Rust reads as `t` `.` `1.2`.
+            let (text, span) = number(input)?;
+            for index in text.split('.') {
+                let index: usize = index.parse().map_err(|_| syn::Error::new(span, "expected a tuple index"))?;
+                if index == 0 {
+                    return Err(syn::Error::new(span, "Tuple indices must be >= 1"));
+                }
+                expr = Expr::TupleIndex(Box::new(expr), index, span);
+            }
+        } else {
+            let field = name(input, "a field name")?;
+            expr = Expr::Field(Box::new(expr), field);
+        }
     }
     Ok(expr)
 }
 
 fn parse_primary(input: ParseStream) -> Result<Expr> {
     if input.peek(syn::token::Paren) {
+        let span = input.span();
         let content;
         syn::parenthesized!(content in input);
-        let expr = parse_expr(&content)?;
+        let mut items = vec![parse_expr(&content)?];
+        while content.peek(Token![,]) {
+            content.parse::<Token![,]>()?;
+            items.push(parse_expr(&content)?);
+        }
         if !content.is_empty() {
             return Err(content.error("unexpected token in parentheses"));
         }
-        return Ok(expr);
+        return Ok(if items.len() == 1 { items.pop().unwrap() } else { Expr::Tuple(items, span) });
+    }
+    if peek_kw(input, "match") {
+        return parse_match(input);
+    }
+    if peek_kw(input, "impossible") {
+        return Ok(Expr::Impossible(kw(input, "impossible")?));
+    }
+    if peek_uident(input) {
+        let constructor = parse_constructor(input)?;
+        let content = if peek_kw(input, "content") {
+            kw(input, "content")?;
+            Some(Box::new(parse_unary(input)?))
+        } else {
+            None
+        };
+        return Ok(Expr::Constructor(constructor, content));
     }
     if input.peek(Token![$]) {
         return parse_money(input);
