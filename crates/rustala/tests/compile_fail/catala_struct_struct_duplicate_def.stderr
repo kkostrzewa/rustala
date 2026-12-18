@@ -1,5 +1,0 @@
-error: structure `Str` declares field `fld1` twice
- --> tests/compile_fail/catala_struct_struct_duplicate_def.rs:7:10
-  |
-7 |     data fld1 content date
-  |          ^^^^
