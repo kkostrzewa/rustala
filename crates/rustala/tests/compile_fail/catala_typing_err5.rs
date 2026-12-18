@@ -1,0 +1,27 @@
+// Ported from Catala tests/typing/bad/err5.catala_en (Apache-2.0).
+// Catala: Incompatible types: got integer, expected Structure This expression has type integer:
+rustala::rustala! {
+  declaration enumeration Enum:
+    -- Int content integer
+    -- Dec content decimal
+    -- Dat content date
+
+  declaration structure Structure:
+    data i content integer
+    data e content Enum
+
+  declaration scope S:
+    input x content integer
+    input output y content Enum
+    output z content list of Structure
+    output a content decimal
+
+  scope S:
+    definition z equals [
+      Structure { -- i: 3 -- e: Int content x };
+      Structure { -- i: 4 -- e: y };
+      1040
+    ]
+    definition a equals number of (z ++ z) / 2
+}
+fn main() {}

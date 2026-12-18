@@ -100,7 +100,10 @@ construct for construct.
   `Integer.sum`, `Decimal.sum`, `Money.sum`, `Duration.sum`, `List.sequence`,
   `List.reverse`, `List.remove_nth_element`, `List.remove_first_element`,
   `List.remove_last_element`, `List.nth_element`, `List.first_element`,
-  `List.last_element`
+  `List.last_element`, and in `Integer`, `Decimal` and `Money`: `min`, `max`,
+  `ceiling`, `floor`, `positive`; in `Decimal` and `Money`: `truncate`,
+  `round_by_excess`, `round_by_default`, `round_to_decimal`; in `Money`:
+  `in_excess`, `in_default`
 - Lists: `[a; b; c]`, `l1 ++ l2`, `l contains e`, `number of l`,
   `exists x among l such that p`, `for all x among l we have p`,
   `map each x among l [such that p] to e`, `list of x among l such that p`,
@@ -242,9 +245,9 @@ operator, but the message names Rust types such as `BigInt`.
 
 Not supported yet: Catala's `--no-fail-on-assert` mode, the standard library's
 `Date.Month` and `Date.Day_of_week` enumerations and the functions that use
-them (`Date.day_of_week`), its other modules (`MonthYear`, `Period`, ...)
-and other functions of `Integer`, `Decimal` and `Money`, polymorphic
-functions (`anything of type t`).
+them (`Date.day_of_week`), its other modules (`MonthYear`, `Period`, ...),
+polymorphic functions (`anything of type t`), and a scope and a top-level
+definition whose names differ only in case (`Assert` and `assert`).
 A value whose type Catala leaves open, such as `Absent` or `[]` that nothing
 else constrains, is rejected because Rust must pick a type for it.
 
@@ -257,6 +260,9 @@ Everything inside a `rustala!` block is Catala syntax except:
 | Markdown prose and ` ```catala ` fences | `///` and `//!` doc comments | Backticks are not Rust tokens |
 | `# comment` | `// comment` | Apostrophes and quotes in comments break Rust's tokenizer |
 | `100 €` | to be decided | `€` is not a Rust token |
+
+`if` and `let` can be the right operand of an operator and extend as far
+right as they can: `x + if c then 1 else 0`.
 
 As in Catala, `and`, `or` and `xor` have the same precedence, so mixing them
 needs parentheses: `a and b or c` is rejected, `(a and b) or c` is not.

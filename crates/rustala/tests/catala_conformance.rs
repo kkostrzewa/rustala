@@ -5011,3 +5011,462 @@ mod introspection_bad_durations {
         assert!(matches!(s4(&S4In {}), Err(Error::UncomparableDurations { .. })));
     }
 }
+
+/// tests/backends/nested_options.catala_en
+mod backends_nested_options {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        input i content optional of optional of integer
+        output o content integer
+
+      scope S:
+        definition o equals
+          match i with pattern
+          -- Absent: 0
+          -- Present content x:
+             match x with pattern
+             -- Absent: 1
+             -- Present content n: 2
+
+
+      declaration scope Test:
+        output o scope S
+
+      scope Test:
+        definition o.i equals Present content Absent
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(test(&TestIn {}).unwrap().o.o, 1.into());
+        assert_eq!(s(&SIn { i: None }).unwrap().o, 0.into());
+        assert_eq!(s(&SIn { i: Some(Some(5.into())) }).unwrap().o, 2.into());
+    }
+}
+
+/// tests/backends/python_enum.catala_en, run rather than compiled to Python
+mod backends_python_enum {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- AAAAAAA
+        -- BBBBBBB
+        -- CCCCCCC
+        -- DDDDDDD
+        -- EEEEEEE
+        -- FFFFFFF
+        -- GGGGGGG
+        -- HHHHHHH
+        -- IIIIIII
+        -- JJJJJJJ
+        -- KKKKKKK
+        -- LLLLLLL
+        -- MMMMMMM
+        -- NNNNNNN
+        -- OOOOOOO
+        -- PPPPPPP
+        -- QQQQQQQ
+        -- RRRRRRR
+        -- SSSSSSS
+        -- TTTTTTT
+        -- UUUUUUU
+        -- VVVVVVV
+        -- WWWWWWW
+        -- XXXXXXX
+        -- YYYYYYY
+        -- ZZZZZZZ
+        -- AAAAAAAA
+        -- BBBBBBBB
+        -- CCCCCCCC
+        -- DDDDDDDD
+        -- EEEEEEEE
+        -- FFFFFFFF
+        -- GGGGGGGG
+        -- HHHHHHHH
+        -- IIIIIIII
+        -- JJJJJJJJ
+        -- KKKKKKKK
+        -- LLLLLLLL
+        -- MMMMMMMM
+        -- NNNNNNNN
+        -- OOOOOOOO
+        -- PPPPPPPP
+        -- QQQQQQQQ
+        -- RRRRRRRR
+        -- SSSSSSSS
+        -- TTTTTTTT
+        -- UUUUUUUU
+        -- VVVVVVVV
+        -- WWWWWWWW
+        -- XXXXXXXX
+        -- YYYYYYYY
+        -- ZZZZZZZZ
+
+      declaration f content E depends on x content integer equals
+        if x = 1 then AAAAAAAA
+        else if x = 2 then BBBBBBB
+        else if x = 3 then CCCCCCC
+        else if x = 4 then DDDDDDD
+        else if x = 5 then EEEEEEE
+        else if x = 6 then FFFFFFF
+        else if x = 7 then GGGGGGG
+        else if x = 8 then HHHHHHH
+        else if x = 9 then IIIIIII
+        else if x = 10 then JJJJJJJ
+        else if x = 11 then KKKKKKK
+        else if x = 12 then LLLLLLL
+        else if x = 13 then MMMMMMM
+        else if x = 14 then NNNNNNN
+        else if x = 15 then OOOOOOO
+        else if x = 16 then PPPPPPP
+        else if x = 17 then QQQQQQQ
+        else if x = 18 then RRRRRRR
+        else if x = 19 then SSSSSSS
+        else if x = 20 then TTTTTTT
+        else if x = 21 then UUUUUUU
+        else if x = 22 then VVVVVVV
+        else if x = 23 then WWWWWWW
+        else if x = 24 then XXXXXXX
+        else if x = 25 then YYYYYYY
+        else if x = 26 then ZZZZZZZ
+        else if x = 27 then AAAAAAAA
+        else if x = 28 then BBBBBBBB
+        else if x = 29 then CCCCCCCC
+        else if x = 30 then DDDDDDDD
+        else if x = 31 then EEEEEEEE
+        else if x = 32 then FFFFFFFF
+        else if x = 33 then GGGGGGGG
+        else if x = 34 then HHHHHHHH
+        else if x = 35 then IIIIIIII
+        else if x = 36 then JJJJJJJJ
+        else if x = 37 then KKKKKKKK
+        else if x = 38 then LLLLLLLL
+        else if x = 39 then MMMMMMMM
+        else if x = 40 then NNNNNNNN
+        else if x = 41 then OOOOOOOO
+        else if x = 42 then PPPPPPPP
+        else if x = 43 then QQQQQQQQ
+        else if x = 44 then RRRRRRRR
+        else if x = 45 then SSSSSSSS
+        else if x = 46 then TTTTTTTT
+        else if x = 47 then UUUUUUUU
+        else if x = 48 then VVVVVVVV
+        else if x = 49 then WWWWWWWW
+        else if x = 50 then XXXXXXXX
+        else if x = 51 then YYYYYYYY
+        else if x = 52 then ZZZZZZZZ
+        else impossible
+
+
+      declaration scope S:
+        output o condition
+
+      scope S:
+        definition o equals UUUUUUU = XXXXXXXX
+        assertion not o
+    }
+
+    #[test]
+    fn catala() {
+        // Catala's test checks the Python backend's output; this runs it.
+        assert!(!s(&SIn {}).unwrap().o);
+        assert_eq!(f(52.into()).unwrap(), E::ZZZZZZZZ);
+        assert!(matches!(f(53.into()), Err(Error::Impossible { .. })));
+    }
+}
+
+/// tests/backends/python_name_clash.catala_en, run rather than compiled to Python
+mod backends_python_name_clash {
+    use super::*;
+    rustala! {
+      declaration scope SomeNâme:
+        input i content integer
+        output o content integer
+
+      scope SomeNâme:
+        definition o equals i + 1
+
+
+      declaration scope B:
+        output some_nâme scope SomeNâme
+
+      scope B:
+        definition some_nâme.i equals 1
+    }
+
+    #[test]
+    fn catala() {
+        // Catala's test checks the Python backend's output; this runs it.
+        assert_eq!(b(&BIn {}).unwrap().some_nâme.o, 2.into());
+    }
+}
+
+/// tests/backends/simple.catala_en, run rather than compiled to C
+mod backends_simple {
+    use super::*;
+    rustala! {
+      declaration structure Foo:
+        data x content boolean
+        data y content decimal
+
+      declaration enumeration Bar:
+        -- No
+        -- Yes content Foo
+
+
+      declaration scope Baz:
+        context a content Bar
+        output b content decimal
+        output c content list of decimal
+
+      scope Baz:
+        definition a equals No
+
+        definition b equals
+          match a with pattern
+          -- No: 0.0
+          -- Yes content foo: foo.y + if foo.x then 1.0 else 0.0
+
+        exception definition b under condition
+          a with pattern No
+        consequence equals 42.0
+
+        definition c equals [b;b]
+    }
+
+    #[test]
+    fn catala() {
+        // Catala's test checks the C backend's output; this runs it.
+        let out = baz(&BazIn { a: None }).unwrap();
+        let d = |x: &str| x.parse::<Decimal>().unwrap();
+        assert_eq!(out.b, d("42.0"));
+        assert_eq!(out.c, vec![d("42.0"), d("42.0")]);
+        let yes = Bar::Yes(Foo { x: true, y: d("1.5") });
+        assert_eq!(baz(&BazIn { a: Some(yes) }).unwrap().b, d("2.5"));
+    }
+}
+
+/// tests/metadata/good/test_markup_refactoring.catala_en
+mod metadata_test_markup_refactoring {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- A
+        -- B
+
+       declaration scope S:
+        context output a content E
+
+       declaration scope S2:
+        context output b content E
+
+      scope S:
+        definition a equals A
+
+      scope S2:
+        definition b equals B
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(s(&SIn { a: None }).unwrap().a, E::A);
+        assert_eq!(s2(&S2In { b: None }).unwrap().b, E::B);
+    }
+}
+
+/// tests/trace/good/bit_of_everything.catala_en
+mod trace_bit_of_everything {
+    use super::*;
+    rustala! {
+      declaration f
+        content boolean
+        depends on x content integer
+        equals
+          if x = 0 then false else true
+
+      declaration scope A:
+        input i content boolean
+        output f_scope_a content boolean depends on x content integer
+        output a_A content boolean
+
+      scope A:
+        definition f_scope_a of x equals
+          match (if x = 3 then Absent else Present content 3) with pattern
+          -- Absent : false
+          -- anything : true
+        definition a_A equals i
+
+
+      declaration scope T:
+        output a_T content boolean
+        ssv scope A
+        internal g content boolean depends on x content integer
+        output res content A
+
+      scope T:
+        definition ssv.i equals let zzz equals 333 in true
+
+        label base
+        definition a_T equals ssv.a_A
+
+        label one exception base
+        definition a_T
+        under condition 42 = 42
+        consequence equals
+          not ssv.a_A
+
+        label two exception one
+        definition a_T
+        under condition 43 > 43
+        consequence equals
+          not (ssv.f_scope_a of 2 or ssv.a_A)
+
+        definition g of x equals
+          match (if x = 3 then Absent else Present content 3) with pattern
+          -- Absent : false
+          -- anything : true
+
+        definition res equals
+          output of A with { -- i: f of 2 or g of 3 }
+
+        assertion 42 = 42
+    }
+
+    #[test]
+    fn catala() {
+        let out = t(&TIn {}).unwrap();
+        assert!(!out.a_T);
+        assert!(out.res.a_A);
+    }
+}
+
+/// tests/stdlib/money.catala_en
+mod stdlib_money {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x1 content money
+        output x2 content money
+        output y1 content money
+        output y2 content money
+        output v1 content money
+        output v2 content money
+        output w1 content money
+        output w2 content money
+        output test_values content list of money
+        output truncations content list of money
+        output roundings_by_excess content list of money
+        output roundings_by_default content list of money
+        output roundings_to_decimal content list of money
+
+      scope A:
+        definition x1 equals Money.ceiling of $23554, $20000
+        assertion x1 = $20000
+        definition x2 equals Money.ceiling of $18000, $20000
+        assertion x2 = $18000
+        definition y1 equals Money.floor of $23554, $20000
+        assertion y1 = $23554
+        definition y2 equals Money.floor of $19000, $20000
+        assertion y2 = $20000
+        definition v1 equals Money.in_excess of $23554, $20000
+        assertion v1 = $3554
+        definition v2 equals Money.in_excess of $18000, $20000
+        assertion v2 = $0
+        definition w1 equals Money.in_default of $23554, $20000
+        assertion w1 = $0
+        definition w2 equals Money.in_default of $19000, $20000
+        assertion w2 = $1000
+
+        definition test_values equals
+          [ $0 ; $3.00 ; $3.30 ; $3.50 ; $3.99 ; -$3.00 ; -$3.30 ; -$3.50 ; -$3.99 ]
+
+        definition truncations equals
+          map each m among test_values to Money.truncate of m
+        assertion truncations
+        = [ $0 ; $3.00 ; $3.00 ; $3.00 ; $3.00 ; -$3.00 ; -$3.00 ; -$3.00 ; -$3.00 ]
+
+        definition roundings_by_excess equals
+          map each m among test_values to Money.round_by_excess of m
+        assertion roundings_by_excess
+        = [ $0 ; $3.00 ; $4.00 ; $4.00 ; $4.00 ; -$3.00 ; -$3.00 ; -$3.00 ; -$3.00 ]
+
+        definition roundings_by_default equals
+          map each m among test_values to Money.round_by_default of m
+        assertion roundings_by_default
+        = [ $0 ; $3.00 ; $3.00 ; $3.00 ; $3.00 ; -$3.00 ; -$4.00 ; -$4.00 ; -$4.00 ]
+
+        definition roundings_to_decimal equals
+          let test_values equals
+              [ ($0, 2) ; ($0, 1) ; ($0, 0) ; ($0, -1) ; ($1234.56, 2) ; ($1234.56, 1) ; ($1234.56, 0) ; ($1234.56, -1) ; ($1234.56, -2) ]
+          in
+          map each (n,d) among test_values to Money.round_to_decimal of n, d
+        assertion roundings_to_decimal
+            = [ $0 ; $0 ; $0 ; $0 ; $1234.56 ; $1234.6 ; $1235 ; $1230 ; $1200 ]
+    }
+
+    #[test]
+    fn catala() {
+        // The scope's assertions check every value.
+        assert!(a(&AIn {}).is_ok());
+    }
+}
+
+/// tests/stdlib/rational.catala_en
+mod stdlib_rational {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x1 content decimal
+        output x2 content decimal
+        output y1 content decimal
+        output y2 content decimal
+        internal test_values content list of decimal
+        output truncations content list of decimal
+        output roundings_by_excess content list of decimal
+        output roundings_by_default content list of decimal
+        output roundings_to_decimal content list of decimal
+
+      scope A:
+        definition x1 equals Decimal.ceiling of 23554.0, 20000.0
+        assertion x1 = 20000.0
+        definition x2 equals Decimal.ceiling of 18000.0, 20000.0
+        assertion x2 = 18000.0
+        definition y1 equals Decimal.floor of 23554.0, 20000.0
+        assertion y1 = 23554.0
+        definition y2 equals Decimal.floor of 19000.0, 20000.0
+        assertion y2 = 20000.0
+
+        definition test_values equals
+          [ 0.0 ; 3.00 ; 3.30 ; 3.50 ; 3.99 ; -3.00 ; -3.30 ; -3.50 ; -3.99 ]
+
+        definition truncations equals
+          map each d among test_values to Decimal.truncate of d
+        assertion truncations
+        = [ 0.0 ; 3.00 ; 3.00 ; 3.00 ; 3.00 ; -3.00 ; -3.00 ; -3.00 ; -3.00 ]
+
+        definition roundings_by_excess equals
+          map each d among test_values to Decimal.round_by_excess of d
+        assertion roundings_by_excess
+        = [ 0.0 ; 3.00 ; 4.00 ; 4.00 ; 4.00 ; -3.00 ; -3.00 ; -3.00 ; -3.00 ]
+
+        definition roundings_by_default equals
+          map each d among test_values to Decimal.round_by_default of d
+        assertion roundings_by_default
+        = [ 0.0 ; 3.00 ; 3.00 ; 3.00 ; 3.00 ; -3.00 ; -4.00 ; -4.00 ; -4.00 ]
+
+        definition roundings_to_decimal equals
+          let test_values equals
+              [ (0.0, 2) ; (0.0, 1) ; (0.0, 0) ; (0.0, -1) ; (1234.5678, 2) ; (1234.5678, 1) ; (1234.5678, 0) ; (1234.5678, -1) ; (1234.5678, -2) ]
+          in
+          map each (n,d) among test_values to Decimal.round_to_decimal of n, d
+        assertion roundings_to_decimal
+            = [ 0.0 ; 0.0 ; 0.0 ; 0.0 ; 1234.57 ; 1234.6 ; 1235.0 ; 1230.0 ; 1200.0 ]
+    }
+
+    #[test]
+    fn catala() {
+        // The scope's assertions check every value.
+        assert!(a(&AIn {}).is_ok());
+    }
+}
