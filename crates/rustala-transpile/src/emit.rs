@@ -4,7 +4,7 @@
 //! literals take Rustala's (English) spelling, and law text becomes `///`
 //! doc comments on the item that follows it, as in Rustala's README.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use crate::lang::Lang;
@@ -179,7 +179,60 @@ enum Out {
 }
 
 /// Rewrites the tokens of one code block.
-fn code(lang: Lang, toks: &[Tok], program: &Program, out: &mut Vec<Out>, sig: &mut Vec<String>) {
+/// The fields of the standard library's structures in French.
+const FR_STDLIB_FIELDS: &[&str] = &["début", "fin", "nom_mois", "année"];
+
+/// The standard library's types in French that a program may write without
+/// their module.
+const FR_STDLIB_TYPES: &[(&str, &str)] = &[("Période", "Period"), ("MoisAnnée", "MonthYear")];
+
+/// The names of the fields and types that a program and the modules it
+/// uses declare.
+pub struct Declared {
+    fields: BTreeSet<String>,
+    types: BTreeSet<String>,
+}
+
+impl Declared {
+    fn of(programs: &[Program]) -> Declared {
+        let mut d = Declared {
+            fields: BTreeSet::new(),
+            types: BTreeSet::new(),
+        };
+        for p in programs {
+            for part in &p.parts {
+                let Part::Code(_, toks, _) = part else {
+                    continue;
+                };
+                let sig: Vec<&Tok> = toks
+                    .iter()
+                    .filter(|t| !matches!(t, Tok::Ws(_) | Tok::Comment(_) | Tok::Doc(_) | Tok::Attr(_)))
+                    .collect();
+                for w in sig.windows(3) {
+                    match w {
+                        [Tok::Kw("data"), Tok::Lident(x), _] => {
+                            d.fields.insert(x.clone());
+                        }
+                        [Tok::Kw("declaration"), Tok::Kw("structure" | "enumeration"), Tok::Uident(x)] => {
+                            d.types.insert(x.clone());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        d
+    }
+}
+
+fn code(
+    lang: Lang,
+    toks: &[Tok],
+    program: &Program,
+    declared: &Declared,
+    out: &mut Vec<Out>,
+    sig: &mut Vec<String>,
+) {
     let mut prev_sig: Option<&Tok> = None;
     let mut i = 0;
     while i < toks.len() {
@@ -239,7 +292,17 @@ fn code(lang: Lang, toks: &[Tok], program: &Program, out: &mut Vec<Out>, sig: &m
                     .iter()
                     .find(|(native, _)| native == x)
                     .map(|(_, en)| en.to_string());
-                builtin.unwrap_or_else(|| mangle(x))
+                // A field of the standard library's structures, in French
+                // (`p.début`, `-- début:`), unless the program declares a
+                // field of that name: Catala tells them apart by type.
+                let stdlib_field = (lang == Lang::Fr
+                    && FR_STDLIB_FIELDS.contains(&x.as_str())
+                    && !declared.fields.contains(x)
+                    && matches!(prev_sig, Some(Tok::Punct(p)) if p == "." || p == "--"))
+                .then(|| lang.stdlib_member(x))
+                .flatten()
+                .map(str::to_string);
+                builtin.or(stdlib_field).unwrap_or_else(|| mangle(x))
             }
             Tok::Uident(m) => {
                 let dot_next = toks.get(i + 1) == Some(&Tok::Punct(".".into()));
@@ -278,11 +341,18 @@ fn code(lang: Lang, toks: &[Tok], program: &Program, out: &mut Vec<Out>, sig: &m
                     i += 3;
                     continue;
                 }
+                // `Période` alone is the type `Période.Période`, as Catala
+                // exposes a standard library module's type of the same name.
+                let stdlib_type = (lang == Lang::Fr && !dot_next && !declared.types.contains(m))
+                    .then(|| FR_STDLIB_TYPES.iter().find(|(fr, _)| fr == m))
+                    .flatten()
+                    .map(|(_, en)| en.to_string());
                 lang.spec()
                     .constructors
                     .iter()
                     .find(|(native, _)| native == m)
                     .map(|(_, en)| en.to_string())
+                    .or(stdlib_type)
                     .unwrap_or_else(|| mangle(m))
             }
             Tok::Int(n) => n.clone(),
@@ -323,7 +393,7 @@ fn code(lang: Lang, toks: &[Tok], program: &Program, out: &mut Vec<Out>, sig: &m
 /// The Rust source of a program, and its code's tokens as written (for
 /// [`crate::features::scan`]).
 pub fn emit(program: &Program, header: &str) -> (String, Vec<String>) {
-    let (body, sig) = emit_body(program);
+    let (body, sig) = emit_body(program, &Declared::of(std::slice::from_ref(program)));
     (
         format!("{header}use rustala::rustala;\n\nrustala! {{\n{body}}}\n"),
         sig,
@@ -367,8 +437,9 @@ pub fn emit_modules(
     let mut text = header.to_string();
     let mut all_sig = Vec::new();
     let mut root = String::new();
+    let declared = Declared::of(programs);
     for p in programs {
-        let (body, sig) = emit_body(p);
+        let (body, sig) = emit_body(p, &declared);
         all_sig.push(sig);
         let name = p
             .module
@@ -422,7 +493,7 @@ pub fn read_externals(dir: &Path) -> std::io::Result<BTreeMap<String, String>> {
 }
 
 /// The inside of a program's `rustala!` block, indented by two spaces.
-fn emit_body(program: &Program) -> (String, Vec<String>) {
+fn emit_body(program: &Program, declared: &Declared) -> (String, Vec<String>) {
     let mut out = Vec::new();
     let mut sig = Vec::new();
     if program.modules_mode {
@@ -479,7 +550,7 @@ fn emit_body(program: &Program) -> (String, Vec<String>) {
                     significant: wrap,
                     item: false,
                 });
-                code(*lang, toks, program, &mut out, &mut sig);
+                code(*lang, toks, program, declared, &mut out, &mut sig);
                 out.push(Out::Code {
                     text: if wrap { "\n}\n".into() } else { "\n".into() },
                     significant: false,
@@ -593,7 +664,9 @@ mod tests {
     use std::path::Path;
 
     fn transpile(src: &str, ext: &str) -> String {
-        let dir = std::env::temp_dir().join(format!("c2r-test-{}-{ext}", std::process::id()));
+        // One directory per test: tests run in parallel.
+        let test = std::thread::current().name().unwrap_or("test").replace("::", "-");
+        let dir = std::env::temp_dir().join(format!("c2r-test-{}-{test}-{ext}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(format!("a.{ext}"));
         std::fs::write(&path, src).unwrap();
@@ -708,6 +781,35 @@ declaration y content integer equals Ext.f of 1
             out.contains("definition d_âge equals Date.get_year of |2024-01-01|"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn french_period() {
+        let out = transpile(
+            "```catala\ndéclaration structure S:\n  donnée p contenu Période\n  donnée m contenu MoisAnnée\n\ndéclaration champ d'application A:\n  résultat d contenu date\n  résultat n contenu Date.Mois\n\nchamp d'application A:\n  définition d égal à (Période { -- début: |2024-01-01| -- fin: |2024-12-31| }).fin\n  définition n égal à (MoisAnnée.MoisAnnée { -- nom_mois: Date.Janvier -- année: 2024 }).nom_mois\n```\n",
+            "catala_fr",
+        );
+        assert!(out.contains("data p content Period"), "{out}");
+        assert!(out.contains("data m content MonthYear"), "{out}");
+        assert!(
+            out.contains("(Period { -- begin: |2024-01-01| -- end: |2024-12-31| }).end"),
+            "{out}"
+        );
+        assert!(
+            out.contains("-- month_name: Date.January -- year_number: 2024 }).month_name"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn french_own_field_named_like_period_s() {
+        // The program's own `année` is not `MonthYear.year_number`, nor its
+        // own `Période` the standard library's.
+        let out = transpile(
+            "```catala\ndéclaration structure Période:\n  donnée année contenu entier\n\ndéclaration champ d'application A:\n  résultat a contenu entier\n\nchamp d'application A:\n  définition a égal à (Période { -- année: 2020 }).année\n```\n",
+            "catala_fr",
+        );
+        assert!(out.contains("(Période { -- année: 2020 }).année"), "{out}");
     }
 }
 

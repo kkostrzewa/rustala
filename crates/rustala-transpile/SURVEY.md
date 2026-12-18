@@ -38,17 +38,18 @@ left is a bug or a construct it does not detect.
 ## What fails, with externals
 
 Since the main run above, a field qualified by a scope's name (`x.Scope.f`,
-for the scope's output structure) compiles (PR 44), and an unqualified
+for the scope's output structure) compiles (PR 44); an unqualified
 constructor is looked up first in the modules a program names in `> Using`,
-before those they use: all 10 `aides_logement` programs compile.
-catala-examples gives 56 of 59, with 119 of 119 test scopes passing, and
-Catala's tests 171 of 178, with 190 of 190. What is left, by programs each
-would unblock. `rustala!` stops at its first error, so a fix may uncover
-more behind it.
+before those they use (PR 45), so all 10 `aides_logement` programs compile;
+and the standard library's French names `Période`, `début` and `fin`, and
+`nom_mois` and `année` of `MoisAnnée`, translate when written without their
+module. catala-examples gives 58 of 59, with 124 of 124 test scopes
+passing, and Catala's tests 172 of 178, with 191 of 191. What is left, by
+programs each would unblock. `rustala!` stops at its first error, so a fix
+may uncover more behind it.
 
 | Programs | Cause | Programs failing |
 |---|---|---|
-| 3 | French standard library names of `Period`: its fields `début`/`fin`, the type `Période` | `asp/bcae7` (2), `json/good/alltypes_fr` |
 | 2 | The transpiler writes `#[json = ...]` as a comment instead of emitting it | `modules/good/text_use`, `text_dict_use` |
 | 2 | `code_location` and implicit position arguments: mismatched types | `attributes/good/implicit_pos`, `json/good/locations` |
 | 1 | A module's own `Period` does not shadow the standard library's | `us_tax_code/tests/test_section_121` |

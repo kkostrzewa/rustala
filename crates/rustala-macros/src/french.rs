@@ -227,7 +227,31 @@ pub fn translate(input: TokenStream) -> TokenStream {
         p
     };
     let fields = declared_fields(&input);
-    translate_with(input, &phrases, &fields)
+    let types = declared_types(&input);
+    translate_with(input, &phrases, &fields, &types)
+}
+
+/// The standard library's types that a program may write without their
+/// module: Catala exposes a module's type of the same name.
+const STDLIB_TYPES: &[(&str, &str)] = &[("Période", "Period"), ("MoisAnnée", "MonthYear")];
+
+/// The names after `structure` or `énumération`: the program's own types.
+fn declared_types(input: &TokenStream) -> Vec<String> {
+    let mut names = Vec::new();
+    let tokens: Vec<TokenTree> = input.clone().into_iter().collect();
+    for pair in tokens.windows(2) {
+        if let [TokenTree::Ident(a), TokenTree::Ident(b)] = pair {
+            if a == "structure" || a == "énumération" {
+                names.push(b.to_string());
+            }
+        }
+    }
+    for t in &tokens {
+        if let TokenTree::Group(g) = t {
+            names.extend(declared_types(&g.stream()));
+        }
+    }
+    names
 }
 
 /// The names after `donnée` anywhere in the program: its own fields.
@@ -257,7 +281,7 @@ fn word(t: &TokenTree) -> Option<String> {
     }
 }
 
-fn translate_with(input: TokenStream, phrases: &[(Vec<&str>, &str)], fields: &[String]) -> TokenStream {
+fn translate_with(input: TokenStream, phrases: &[(Vec<&str>, &str)], fields: &[String], types: &[String]) -> TokenStream {
     let tokens: Vec<TokenTree> = input.into_iter().collect();
     let mut out: Vec<TokenTree> = Vec::new();
     let mut i = 0;
@@ -273,6 +297,13 @@ fn translate_with(input: TokenStream, phrases: &[(Vec<&str>, &str)], fields: &[S
             let english = if before_dot && !after_dot { lookup(STDLIB_MODULES, &name) } else { None }
                 .or_else(|| if after_dot && module_before { lookup(STDLIB_NAMES, &name) } else { None })
                 .or_else(|| lookup(STDLIB_CONSTRUCTORS, &name))
+                .or_else(|| {
+                    if !before_dot && !after_dot && !types.contains(&name) {
+                        lookup(STDLIB_TYPES, &name)
+                    } else {
+                        None
+                    }
+                })
                 .or_else(|| {
                     if (after_dot || after_alt) && !fields.contains(&name) {
                         lookup(STDLIB_FIELDS, &name)
@@ -299,7 +330,7 @@ fn translate_with(input: TokenStream, phrases: &[(Vec<&str>, &str)], fields: &[S
         }
         match &tokens[i] {
             TokenTree::Group(g) => {
-                let mut group = Group::new(g.delimiter(), translate_with(g.stream(), phrases, fields));
+                let mut group = Group::new(g.delimiter(), translate_with(g.stream(), phrases, fields, types));
                 group.set_span(g.span());
                 out.push(TokenTree::Group(group));
             }

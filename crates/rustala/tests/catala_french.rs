@@ -301,3 +301,52 @@ mod stdlib_names {
         assert!(out.est_mars);
     }
 }
+
+/// tests/json/good/alltypes_fr.catala_fr writes `Période` alone for the
+/// type `Période.Période`, and builds one with `Période { -- début ... }`.
+mod period_without_module {
+    use super::*;
+    rustala_fr! {
+      déclaration structure S:
+        donnée p contenu optionnel de Période
+
+      déclaration champ_d_application A:
+        résultat s contenu S
+        résultat fin_p contenu date
+
+      champ_d_application A:
+        définition s égal à S { -- p: Présent contenu Période { -- début: |2001-01-01| -- fin: |2001-07-01| } }
+        définition fin_p égal à
+          selon s.p sous forme
+          -- Présent contenu p : p.fin
+          -- Absent : |2000-01-01|
+    }
+
+    #[test]
+    fn period() {
+        // derived: the period's end.
+        assert_eq!(a(&AIn {}).unwrap().fin_p, Date::new(2001, 7, 1).unwrap());
+    }
+}
+
+/// A program's own `Période`, with its own `année`, hides the standard
+/// library's names.
+mod own_period {
+    use super::*;
+    rustala_fr! {
+      déclaration structure Période:
+        donnée année contenu entier
+
+      déclaration champ_d_application A:
+        résultat a contenu entier
+
+      champ_d_application A:
+        définition a égal à (Période { -- année: 2020 }).année
+    }
+
+    #[test]
+    fn own() {
+        // derived: the field's value.
+        assert_eq!(a(&AIn {}).unwrap().a, 2020.into());
+    }
+}
