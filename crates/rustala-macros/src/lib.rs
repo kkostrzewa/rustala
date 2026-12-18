@@ -1,13 +1,27 @@
-//! The `rustala!` macro.
+//! The `rustala!` macro: Catala syntax inside Rust.
 //!
-//! PLACEHOLDER: it accepts any tokens and generates nothing, so Rustala
-//! source compiles but is not checked or run. The parser and code generator
-//! come next; `crates/rustala/tests/income_tax.rs` holds the hand-written code
-//! it should generate for the first example.
+//! Supported so far: `declaration structure`, `declaration scope` with
+//! `input`/`internal`/`output` variables of type `integer`, `decimal`,
+//! `money`, `boolean` or a declared structure; scope blocks with `label`,
+//! `exception`, `definition ... under condition ... consequence equals` and
+//! `definition ... equals`; and expressions with arithmetic, comparisons,
+//! `and`/`or`/`not`, `if then else`, field access and integer, decimal,
+//! percent, money and boolean literals.
+//!
+//! Generated code refers to `::rustala::runtime`, so use the macro through
+//! the `rustala` crate.
+
+mod ast;
+mod codegen;
+mod parse;
 
 use proc_macro::TokenStream;
 
 #[proc_macro]
-pub fn rustala(_input: TokenStream) -> TokenStream {
-    TokenStream::new()
+pub fn rustala(input: TokenStream) -> TokenStream {
+    let program = syn::parse_macro_input!(input as ast::Program);
+    match codegen::generate(program) {
+        Ok(tokens) => tokens.into(),
+        Err(err) => err.to_compile_error().into(),
+    }
 }

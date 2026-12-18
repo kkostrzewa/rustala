@@ -1,0 +1,5 @@
+error: money has at most 2 decimal places: `$1.005`
+ --> tests/compile_fail/money_precision.rs:5:25
+  |
+5 |     definition x equals $1.005
+  |                         ^

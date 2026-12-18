@@ -3,6 +3,7 @@
 //! Code that the `rustala!` macro generates calls into this crate.
 
 pub mod default;
+pub mod lit;
 pub mod values;
 
 pub use default::{resolve, Definition, Error, Group, SourceInfo};

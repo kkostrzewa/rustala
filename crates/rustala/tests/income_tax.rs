@@ -1,8 +1,7 @@
 //! First example: the income tax from Catala's tutorial.
 //!
-//! The `rustala!` block is the source. `expected_expansion` is the code the
-//! macro should generate for it, written by hand until the macro exists.
-//! The tests run against that hand-written code.
+//! The `rustala!` block generates `Individual`, `IncomeTaxComputationIn`,
+//! `IncomeTaxComputationOut` and `income_tax_computation`.
 
 use rustala::rustala;
 
@@ -38,57 +37,6 @@ rustala! {
       consequence equals 20%
 }
 
-mod expected_expansion {
-    use rustala::runtime::{resolve, Decimal, Definition, Error, Group, Integer, Money, SourceInfo};
-
-    const ARTICLE_2: &str = "## Article 2\nThe income tax for an individual is defined as a fixed\npercentage of the individual's income.";
-    const ARTICLE_3: &str = "## Article 3\nIf the individual is in charge of 2 or more children, then the\nfixed percentage mentioned at article 2 is equal to 20%.";
-
-    #[derive(Clone, Debug)]
-    pub struct Individual {
-        pub income: Money,
-        pub number_of_children: Integer,
-    }
-
-    #[derive(Clone, Debug)]
-    pub struct IncomeTaxComputationIn {
-        pub individual: Individual,
-    }
-
-    #[derive(Clone, Debug, PartialEq)]
-    pub struct IncomeTaxComputationOut {
-        pub income_tax: Money,
-    }
-
-    pub fn income_tax_computation(input: &IncomeTaxComputationIn) -> Result<IncomeTaxComputationOut, Error> {
-        let individual = &input.individual;
-
-        let fixed_percentage: Decimal = resolve(
-            "fixed_percentage",
-            &Group::new(vec![Definition::always(
-                SourceInfo { label: Some("article_2"), law: ARTICLE_2, file: file!(), line: 27 },
-                || Ok(Decimal::percent(30)),
-            )])
-            .with_exceptions(vec![Group::new(vec![Definition::new(
-                SourceInfo { label: None, law: ARTICLE_3, file: file!(), line: 36 },
-                || Ok(individual.number_of_children >= Integer::from(2)),
-                || Ok(Decimal::percent(20)),
-            )])]),
-        )?;
-
-        let income_tax: Money = resolve(
-            "income_tax",
-            &Group::new(vec![Definition::always(
-                SourceInfo { label: None, law: ARTICLE_2, file: file!(), line: 28 },
-                || Ok(&individual.income * &fixed_percentage),
-            )]),
-        )?;
-
-        Ok(IncomeTaxComputationOut { income_tax })
-    }
-}
-
-use expected_expansion::*;
 
 fn compute(income: &str, children: i64) -> rustala::Money {
     let input = IncomeTaxComputationIn {

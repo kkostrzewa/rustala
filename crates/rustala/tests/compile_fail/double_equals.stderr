@@ -1,0 +1,5 @@
+error: Catala writes equality as `=`, not `==`
+ --> tests/compile_fail/double_equals.rs:6:27
+  |
+6 |     definition x equals i == 1
+  |                           ^

@@ -1,0 +1,5 @@
+error: exceptions form a cycle: a → b → a
+ --> tests/compile_fail/exception_cycle.rs:5:11
+  |
+5 |     label a exception b definition x equals 1
+  |           ^
