@@ -8,7 +8,8 @@
 //! and the top-level definition tests of `tests/name_resolution`, `tests/trace`,
 //! `tests/scope` and `tests/func`, the date tests of `tests/date`,
 //! `tests/typing/good/overload`, `tests/name_resolution/good/keywords` and
-//! `tests/stdlib/date`.
+//! `tests/stdlib/date`, and the assertion tests of `tests/assertions`,
+//! `tests/trace`, `tests/dec` and `tests/money`.
 //! Each module names the file it ports.
 //!
 //! Assertions marked "Catala:" check the result recorded in that file's
@@ -16,10 +17,10 @@
 //! Catala test does not run; their expected values are worked out by hand
 //! from Catala's rules.
 //!
-//! Rustala has no `assertion` yet, so a Catala `assertion e` is ported as
-//! `output assertion_holds content boolean` with `definition assertion_holds
-//! equals e`, and the test checks that it is true. Programs Catala rejects
-//! before running are in `compile_fail/catala_*.rs`.
+//! A Catala `assertion` is ported as is: the scope returns
+//! `Error::AssertionFailed` if it does not hold, so a test that the scope
+//! returns `Ok` checks it. Programs Catala rejects before running are in
+//! `compile_fail/catala_*.rs`.
 
 use rustala::runtime::Error;
 use rustala::{rustala, Decimal, Integer, Money};
@@ -362,19 +363,18 @@ mod context_with_default {
 
       declaration scope Bar:
         foo scope Foo
-        output assertion_holds content boolean
 
       scope Foo:
         rule x fulfilled
 
       scope Bar:
         rule foo.x under condition 1 = 2 consequence fulfilled
-        definition assertion_holds equals foo.x
+        assertion foo.x
     }
 
     #[test]
     fn catala() {
-        assert!(bar(&BarIn {}).unwrap().assertion_holds);
+        assert!(bar(&BarIn {}).is_ok());
         assert!(foo(&FooIn { x: None }).unwrap().x);
     }
 
@@ -1027,8 +1027,7 @@ mod enum_bind_unit_content {
     }
 }
 
-/// tests/arithmetic/good/priorities.catala_en. Catala's `assertion v = 3` is
-/// checked in Rust, since Rustala has no `assertion` yet.
+/// tests/arithmetic/good/priorities.catala_en
 mod arithmetic_priorities {
     use super::*;
     rustala! {
@@ -1045,6 +1044,7 @@ mod arithmetic_priorities {
         definition y equals 4 - 2 - -2
         definition z equals 200 / 2 * 4.0 - 50.0 / - (5.0 - 20 / 2)
         definition v equals (4 - (2 - 2)) - 1
+        assertion v = 3
     }
 
     #[test]
@@ -1525,7 +1525,6 @@ mod io_subscope {
 
       declaration scope B:
         a scope A
-        output assertion_holds content boolean
 
       scope A:
         definition a equals 0
@@ -1534,12 +1533,12 @@ mod io_subscope {
 
       scope B:
         definition a.b equals 2
-        definition assertion_holds equals a.c = 3
+        assertion a.c = 3
     }
 
     #[test]
     fn catala() {
-        assert!(b(&BIn {}).unwrap().assertion_holds);
+        assert!(b(&BIn {}).is_ok());
     }
 }
 
@@ -1554,18 +1553,17 @@ mod condition_only_input {
 
       declaration scope B:
         a scope A
-        output assertion_holds content boolean
 
       scope A:
         definition y equals if x then 0 else 1
 
       scope B:
-        definition assertion_holds equals a.y = 1
+        assertion a.y = 1
     }
 
     #[test]
     fn catala() {
-        assert!(b(&BIn {}).unwrap().assertion_holds);
+        assert!(b(&BIn {}).is_ok());
     }
 }
 
@@ -2054,7 +2052,6 @@ mod subscope_function_arg_not_defined2 {
 
       declaration scope Caller:
         callee scope Callee
-        output assertion_holds content boolean
 
       scope Callee:
         rule function of x under condition x = 0 consequence fulfilled
@@ -2062,12 +2059,12 @@ mod subscope_function_arg_not_defined2 {
 
       scope Caller:
         definition callee.input_v equals 0
-        definition assertion_holds equals callee.output_v
+        assertion callee.output_v
     }
 
     #[test]
     fn catala() {
-        assert!(caller(&CallerIn {}).unwrap().assertion_holds);
+        assert!(caller(&CallerIn {}).is_ok());
     }
 }
 
@@ -2326,14 +2323,15 @@ mod trace_var_context {
     }
 }
 
-/// tests/name_resolution/good/unused_let_in.catala_en: `a` and `b` (`c`
-/// needs `let` on a tuple, `d` needs `assertion`).
+/// tests/name_resolution/good/unused_let_in.catala_en: `a`, `b` and `d` (`c`
+/// needs `let` on a tuple).
 mod unused_let_in {
     use super::*;
     rustala! {
       declaration scope A:
         output a content integer
         output b content integer
+        output d content integer
 
       declaration top content integer equals
         let dead_top equals 1 in
@@ -2347,12 +2345,16 @@ mod unused_let_in {
         definition b equals
           let alive equals 40 in
           alive + top
+
+        definition d equals
+          assertion (1 + 1 = 2) in
+          if false then (let forced equals 1 in impossible) else 4
     }
 
     #[test]
     fn catala() {
         let out = a(&AIn {}).unwrap();
-        assert_eq!((out.a, out.b), (2.into(), 42.into()));
+        assert_eq!((out.a, out.b, out.d), (2.into(), 42.into(), 4.into()));
     }
 }
 
@@ -2514,7 +2516,7 @@ mod date_lib_exn {
 }
 
 /// tests/date/good/rounding_option_en.catala_en (and rounding_option_fr,
-/// the same program in French). Its `assertion`s are ported as outputs.
+/// the same program in French).
 mod date_rounding_option {
     use super::*;
     rustala! {
@@ -2523,12 +2525,11 @@ mod date_rounding_option {
         input today content date
         input age content duration
         output r content boolean
-        output assertion_holds content boolean
 
       scope CheckAgeIsLessThan:
         definition r equals bday + age <= today
         date round up
-        definition assertion_holds equals |2018-05-31| - 1 month = |2018-05-01|
+        assertion |2018-05-31| - 1 month = |2018-05-01|
 
       declaration scope Test:
         output r content boolean
@@ -2549,7 +2550,7 @@ mod date_rounding_option {
             age: rustala::Duration::new(18, 0, 0),
         })
         .unwrap();
-        assert!(out.assertion_holds);
+        assert!(out.r);
     }
 
     /// derived: rounding up, a birthday on the 29th of February comes on the
@@ -2816,5 +2817,235 @@ mod stdlib_date {
         assert!(out.year_ends, "(first|last)_day_of_year");
         assert!(out.old_enough, "is_old_enough_*");
         assert!(out.young_enough, "is_young_enough_*");
+    }
+}
+
+/// The failed assertion's message and its line of `catala_conformance.rs`, trimmed.
+fn failed_assertion(err: Error) -> (Option<&'static str>, String) {
+    let Error::AssertionFailed { message, line, .. } = err else {
+        panic!("expected a failed assertion, got {err:?}")
+    };
+    let source: Vec<&str> = include_str!("catala_conformance.rs").lines().collect();
+    (message, source[line as usize - 1].trim().to_string())
+}
+
+/// tests/assertions/good/simple.catala_en
+mod assertions_simple {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output w content integer
+
+      scope A:
+        definition w equals 1 + 2 + 3
+        assertion w = 6
+        assertion w >= 6
+        assertion not (w < 6)
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(a(&AIn {}).unwrap().w, 6.into());
+    }
+}
+
+/// tests/assertions/good/inline.catala_en
+mod assertions_inline {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output w content integer
+
+      scope A:
+        definition w equals
+          let a equals 1 + 2 in
+          assertion a = 3 in
+          let b equals a + 3 in
+          assertion b = 6 in
+          assertion not (b > 6) in
+          b
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(a(&AIn {}).unwrap().w, 6.into());
+    }
+}
+
+/// tests/assertions/good/ignored.catala_en. Catala runs it with
+/// `--no-fail-on-assert`, which turns failed assertions into warnings;
+/// Rustala has no such mode, so the first failed assertion is an error.
+mod assertions_ignored {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output w content integer
+
+      scope A:
+        definition w equals 1 + 2 + 3
+        assertion w < 6
+        assertion w = 6
+        assertion w > 6
+    }
+
+    #[test]
+    fn first_failure() {
+        assert_eq!(failed_assertion(a(&AIn {}).unwrap_err()), (None, "assertion w < 6".into()));
+    }
+}
+
+/// tests/assertions/bad/simple.catala_en. Catala reports every failed
+/// assertion; Rustala returns the first, with its `#[error.message]`. The
+/// attribute on a definition is accepted and ignored, as Catala does (with a
+/// warning).
+mod assertions_bad_simple {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output w content integer
+
+      scope A:
+        #[error.message = "Bad attribute"]
+        definition w equals 1 + 2 + 3
+        #[error.message = "Upper bound for w"]
+        assertion w < 6
+        #[error.message = "Test resulting value for w"]
+        assertion w = 6
+        assertion w > 6
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(failed_assertion(a(&AIn {}).unwrap_err()), (Some("Upper bound for w"), "assertion w < 6".into()));
+    }
+}
+
+/// tests/assertions/bad/boolean.catala_en
+mod assertions_bad_boolean {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x content boolean
+
+      scope A:
+        definition x equals false
+        assertion x
+        #[error.message = "x should hold"]
+        assertion x
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(failed_assertion(a(&AIn {}).unwrap_err()), (None, "assertion x".into()));
+    }
+}
+
+/// tests/assertions/bad/inline.catala_en
+mod assertions_bad_inline {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output w content integer
+
+      scope A:
+        definition w equals
+          let a equals 1 + 2 in
+          #[error.message = "☹"]
+          assertion a < 0 in
+          let b equals a + 3 in
+          assertion b = -6 in
+          #[error.message = "Check that a is more than -6"]
+          assertion not (b > -6) in
+          #[error.message = "Attribute not allowed here"]
+          b
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(failed_assertion(a(&AIn {}).unwrap_err()), (Some("☹"), "assertion a < 0 in".into()));
+    }
+}
+
+/// tests/trace/bad/assertion.catala_en
+mod trace_assertion {
+    use super::*;
+    rustala! {
+      declaration scope T:
+        output r content integer
+
+      scope T:
+        definition r equals 2
+
+        assertion r >= 2
+        assertion if r > 2 then false else true
+        assertion r > 2
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(failed_assertion(t(&TIn {}).unwrap_err()), (None, "assertion r > 2".into()));
+    }
+}
+
+/// tests/trace/bad/assertion_inner.catala_en: the inner assertion fails.
+mod trace_assertion_inner {
+    use super::*;
+    rustala! {
+      declaration scope T:
+        output r content integer
+
+      scope T:
+        definition r equals
+          assertion 3 > 2 in
+          let x equals 3 in
+          assertion assertion 2 > 3 in 3 > 2 in
+          x
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(failed_assertion(t(&TIn {}).unwrap_err()), (None, "assertion assertion 2 > 3 in 3 > 2 in".into()));
+    }
+}
+
+/// tests/dec/good/zero_after_comma.catala_en
+mod dec_zero_after_comma {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        context output x content decimal
+        context output y content decimal
+
+      scope A:
+        definition x equals 4.0
+        definition y equals 1.0 + (x / 100.0)
+        assertion y = 1.04
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, y: None }).unwrap();
+        assert_eq!((out.x, out.y), ("4.0".parse().unwrap(), "1.04".parse().unwrap()));
+    }
+}
+
+/// tests/money/good/literal_parsing.catala_en
+mod money_literal_parsing {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x content money
+        output y content money
+
+      scope A:
+        definition x equals $0.15 * 2.0
+        definition y equals -$0.3
+        assertion x = -y
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!((out.x, out.y), (Money::from_cents(30), Money::from_cents(-30)));
     }
 }

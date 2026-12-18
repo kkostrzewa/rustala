@@ -1,11 +1,11 @@
 error: This subscope variable is a mandatory input but no definition was provided: `definition a.x equals ...`
-  --> tests/compile_fail/catala_io_forgot_input.rs:10:5
-   |
-10 |     a scope A
-   |     ^
+ --> tests/compile_fail/catala_io_forgot_input.rs:9:5
+  |
+9 |     a scope A
+  |     ^
 
 error: input `x` of scope `A` is declared here
- --> tests/compile_fail/catala_io_forgot_input.rs:7:11
+ --> tests/compile_fail/catala_io_forgot_input.rs:6:11
   |
-7 |     input x content integer
+6 |     input x content integer
   |           ^

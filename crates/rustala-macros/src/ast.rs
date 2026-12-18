@@ -167,6 +167,16 @@ pub struct ScopeBlock {
     pub definitions: Vec<Def>,
     /// `date round up` or `date round down`, with the span of `date`.
     pub rounding: Vec<(Rounding, Span)>,
+    /// `assertion e`: checked once the scope's variables are computed.
+    pub assertions: Vec<Assertion>,
+}
+
+/// `[#[error.message = "..."]] assertion e`.
+pub struct Assertion {
+    pub check: Expr,
+    pub message: Option<String>,
+    /// Span of `assertion`, used for the source line.
+    pub span: Span,
 }
 
 /// How `date + duration` rounds in a scope: `date round up` or `date round down`.
@@ -259,8 +269,11 @@ pub enum Expr {
     /// `e with pattern p [and condition]`. The condition is kept only when
     /// the pattern binds variables, since only then can it read them.
     TestPattern(Box<Expr>, Vec<Pattern>, Option<Box<Expr>>, Span),
-    /// `impossible`: evaluating it is an error.
-    Impossible(Span),
+    /// `impossible`: evaluating it is an error, with the message of an
+    /// `#[error.message = "..."]` attribute written before it.
+    Impossible(Span, Option<String>),
+    /// `assertion check in body`: an error if `check` is false, otherwise `body`.
+    Assert(Box<Assertion>, Box<Expr>),
     /// `let x equals e in body`.
     Let(Ident, Box<Expr>, Box<Expr>),
     /// `Name { -- field: e ... }`: a structure, or the result of a scope.
@@ -337,6 +350,7 @@ impl Expr {
             Expr::Field(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) => vec![b],
             Expr::Call(f, args, _) => std::iter::once(f.as_ref()).chain(args).collect(),
             Expr::Binary(_, a, b, _) | Expr::Let(_, a, b) => vec![a, b],
+            Expr::Assert(a, body) => vec![&a.check, body],
             Expr::If(c, a, b) => vec![c, a, b],
             Expr::Tuple(items, _) => items.iter().collect(),
             Expr::StructLit(_, fields) | Expr::ScopeCall(_, fields, _) => fields.iter().map(|(_, e)| e).collect(),
@@ -376,6 +390,10 @@ impl Expr {
             Expr::Binary(_, a, b, _) => {
                 a.free_variables(bound, out);
                 b.free_variables(bound, out);
+            }
+            Expr::Assert(a, body) => {
+                a.check.free_variables(bound, out);
+                body.free_variables(bound, out);
             }
             Expr::If(c, a, b) => {
                 c.free_variables(bound, out);
