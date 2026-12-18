@@ -6,8 +6,8 @@ error[E0277]: Catala cannot compare values of type `Func<Money, num_bigint::bigi
  8 | |     internal f content integer depends on x content money
  9 | |     output o content boolean
 ...  |
-37 | |     definition o equals F content St { -- f: foo } >= F content St { -- f: foo }
-38 | | }
+24 | |     definition o equals foo < foo
+25 | | }
    | |_^ no `=` for this type
    |
    = help: the trait `rustala::rustala_runtime::ops::Equal` is not implemented for `Func<Money, num_bigint::bigint::BigInt>`
@@ -36,8 +36,8 @@ error[E0277]: Catala cannot order values of type `Func<Money, Money>`
  8 | |     internal f content integer depends on x content money
  9 | |     output o content boolean
 ...  |
-37 | |     definition o equals F content St { -- f: foo } >= F content St { -- f: foo }
-38 | | }
+24 | |     definition o equals foo < foo
+25 | | }
    | |_^ no `<` for this type
    |
    = help: the trait `Compare` is not implemented for `Func<Money, Money>`
@@ -56,43 +56,4 @@ note: required by a bound in `rustala::rustala_runtime::ops::lt`
    |
    | pub fn lt<T: Compare>(a: &T, b: &T, site: Site) -> Result<bool, Error> {
    |              ^^^^^^^ required by this bound in `lt`
-   = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0277]: Catala cannot order values of type `E`
-  --> tests/compile_fail/catala_introspection_functions.rs:6:1
-   |
- 6 | / rustala::rustala! {
- 7 | |   declaration scope S1:
- 8 | |     internal f content integer depends on x content money
- 9 | |     output o content boolean
-...  |
-37 | |     definition o equals F content St { -- f: foo } >= F content St { -- f: foo }
-38 | | }
-   | |_^ no `<` for this type
-   |
-help: the trait `Compare` is not implemented for `E`
-  --> tests/compile_fail/catala_introspection_functions.rs:6:1
-   |
- 6 | / rustala::rustala! {
- 7 | |   declaration scope S1:
- 8 | |     internal f content integer depends on x content money
- 9 | |     output o content boolean
-...  |
-29 | |   declaration enumeration E:
-   | |___________________________^
-   = help: the following other types implement trait `Compare`:
-             ()
-             (A, B)
-             (A, B, C)
-             (A, B, C, D)
-             (A, B, C, D, E)
-             (A, B, C, D, E, F)
-             (A, B, C, D, E, F, G)
-             (A, B, C, D, E, F, G, H)
-           and $N others
-note: required by a bound in `rustala::rustala_runtime::ops::ge`
-  --> $WORKSPACE/crates/rustala-runtime/src/ops.rs
-   |
-   | pub fn ge<T: Compare>(a: &T, b: &T, site: Site) -> Result<bool, Error> {
-   |              ^^^^^^^ required by this bound in `ge`
    = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -666,3 +666,53 @@ mod scope_bad_nothing {
         assert_eq!(foo2(&Foo2In {}).map(|_| ()), Err(Error::NoDefinitionApplies { variable: "bar" }));
     }
 }
+
+/// tests/introspection/bad/functions.catala_en, scopes S3a and S3b: `=` and
+/// `>=` on an enumeration with a function in one case. Scopes S1 and S2,
+/// which compare functions directly, are in
+/// `compile_fail/catala_introspection_functions.rs`.
+mod introspection_bad_functions {
+    use super::*;
+    rustala! {
+      declaration foo content money depends on
+          x content money
+        equals
+        x
+
+      declaration structure St:
+        data f content money depends on x content money
+
+      declaration enumeration E:
+        -- A
+        -- F content St
+
+      declaration scope S3a:
+        output o content boolean
+
+      declaration scope S3b:
+        output o content boolean
+
+      scope S3a:
+        definition o equals A = A
+
+      scope S3b:
+        definition o equals F content St { -- f: foo } >= F content St { -- f: foo }
+    }
+
+    /// Catala: S3a gives `o = true`; S3b fails with "attempting to compare
+    /// values with uncomparable types".
+    #[test]
+    fn catala() {
+        assert!(s3a(&S3aIn {}).unwrap().o);
+        assert!(matches!(s3b(&S3bIn {}), Err(Error::UncomparableValues { .. })));
+    }
+
+    /// derived: different cases compare without reaching the function.
+    #[test]
+    fn derived() {
+        let st = St { f: rustala::Func::new(|x: Money| Ok(x)) };
+        let site = rustala::runtime::ops::Site::new(rustala::runtime::Rounding::Abort, "f", 1);
+        assert_eq!(rustala::runtime::ops::Equal::equal(&E::A, &E::F(st.clone()), site), Ok(false));
+        assert!(rustala::runtime::ops::Equal::equal(&E::F(st.clone()), &E::F(st), site).is_err());
+    }
+}

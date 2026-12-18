@@ -283,7 +283,11 @@ These follow Catala and are checked against Catala's own tests
   parameters may be given one tuple, as in `f of (x, y)`.
 - `=` on structures, enumerations, tuples and lists compares their contents with
   these rules. `<` and the other orderings work on numbers, money, dates,
-  durations and tuples of them.
+  durations and tuples of them. Comparing functions directly (`f = f`) is
+  rejected at compile time; comparing structures or enumerations that hold
+  a function works until it reaches one, which is
+  `Error::UncomparableValues`, as in Catala (so `A = A` is true on an
+  enumeration whose other case holds a function).
 
 Rule for compile-time checks: Rustala may reject at compile time a program that
 Catala would always reject when run, but must accept every program Catala runs

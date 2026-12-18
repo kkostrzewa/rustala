@@ -66,6 +66,9 @@ pub enum Error {
     /// Durations in different units (days against months or years) were
     /// compared.
     UncomparableDurations { file: &'static str, line: u32 },
+    /// A comparison reached a function, inside a structure or an
+    /// enumeration: Catala has no `=` or `<` on functions.
+    UncomparableValues { file: &'static str, line: u32 },
     /// A duration with months or years was divided.
     DurationsNotInDays { file: &'static str, line: u32 },
     /// `Date.of_year_month_day` was given a day that does not exist.
@@ -108,6 +111,9 @@ impl fmt::Display for Error {
                 f,
                 "ambiguous comparison between durations in different units (e.g. months vs. days) ({file}:{line})"
             ),
+            Error::UncomparableValues { file, line } => {
+                write!(f, "attempting to compare values with uncomparable types ({file}:{line})")
+            }
             Error::DurationsNotInDays { file, line } => write!(f, "dividing durations that are not in days ({file}:{line})"),
             Error::InvalidDate { year, month, day, file, line } => {
                 write!(f, "|{year:04}-{month:02}-{day:02}| is not a valid date ({file}:{line})")
