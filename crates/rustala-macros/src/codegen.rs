@@ -300,6 +300,17 @@ pub fn generate(mut program: Program) -> Result<TokenStream> {
         .collect();
     let globals: HashMap<String, &TopDef> = topdefs.iter().map(|t| (t.name.to_string(), t)).collect();
     for s in &structs[..own_structs] {
+        if s.external {
+            if !program.external {
+                return Err(Error::new(
+                    s.name.span(),
+                    "External types can only be declared in modules marked as \"external\" (> Module <Name> external).",
+                ));
+            }
+            // Written in Rust by hand, with `Clone`, `Debug`, `PartialEq`
+            // and rustala's `Equal` and `Compare`.
+            continue;
+        }
         out.extend(structure(s));
         out.extend(struct_equal(s, &types));
         out.extend(struct_compare(s, &types));

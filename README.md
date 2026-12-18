@@ -80,7 +80,9 @@ construct for construct.
   blocks); a top-level definition can be exported as a signature alone,
   `declaration x content t`, with its `equals` outside the metadata. `> Module Name external` declares only signatures, and the
   functions are written by hand in Rust next to the block:
-  `pub fn f(a: A, b: B) -> Result<R, rustala::Error>`
+  `pub fn f(a: A, b: B) -> Result<R, rustala::Error>`, and an abstract type
+  `declaration type Name: external` is a Rust type written by hand
+  (with `Clone`, `Debug`, `PartialEq` and rustala's `Equal` and `Compare`)
 - Variable states: a scope variable declared with `state a state b ...` after
   its type, each state defined with `definition x state a ...` (or `rule x
   state a ...`). In a definition of a later state, `x` is the previous state;

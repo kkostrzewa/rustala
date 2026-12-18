@@ -222,6 +222,9 @@ pub fn interface(program_module: &Ident, usings: &[(Ident, Ident)], interfaces: 
         }
         printed.push(name);
         match item {
+            Item::Structure(s) if s.external => {
+                text.push_str(&format!("declaration type {}: external\n", s.name));
+            }
             Item::Structure(s) => {
                 text.push_str(&format!("declaration structure {}:\n", s.name));
                 for (f, t) in &s.fields {

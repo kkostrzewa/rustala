@@ -732,3 +732,150 @@ fn prorata2() {
     let sum: i64 = parts.iter().map(|m| i64::try_from(m.cents().clone()).unwrap()).sum();
     assert_eq!(sum, 30_000);
 }
+
+/// tests/modules/good/external_use.catala_en
+mod external_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Prorata_external as Ext
+
+      declaration scope S:
+        internal weights content list of money
+        output result1 content list of money
+        output result2 content list of money
+
+      scope S:
+        definition weights equals [$4;$1;$1;$4;$1;$1]
+        definition result1 equals Ext.prorata of $10, weights
+        assertion sum money of result1 = $10
+        definition result2 equals Ext.prorata2 of $10, weights
+        assertion sum money of result2 = $10
+    }
+}
+
+#[test]
+fn external_use() {
+    let cents = |v: &[i64]| v.iter().map(|c| Money::from_cents(*c)).collect::<Vec<_>>();
+    let out = external_use::s(&external_use::SIn {}).unwrap();
+    // Catala: result1 = [$3.33; $0.83; $0.83; $3.33; $0.83; $0.85]
+    assert_eq!(out.result1, cents(&[333, 83, 83, 333, 83, 85]));
+    // Catala: result2 = [$3.33; $0.83; $0.83; $3.34; $0.84; $0.83]
+    assert_eq!(out.result2, cents(&[333, 83, 83, 334, 84, 83]));
+}
+
+/// tests/modules/good/dictionnary_ext.catala_en: an external module with an
+/// abstract type, written in Rust here after Catala's
+/// tests/modules/good/ocaml/dictionnary_ext.ml.
+mod dictionnary_ext {
+    use rustala::runtime::ops::{Compare, Equal, Site};
+    use rustala::{rustala, Error, Integer, Money};
+    use std::collections::BTreeMap;
+
+    rustala! {
+      > Module Dictionnary_ext external
+
+      metadata {
+        declaration type Dictionnary: external
+        declaration empty content Dictionnary
+        declaration store content Dictionnary
+          depends on dict content Dictionnary,
+                     key content integer,
+                     value content money
+        declaration find content optional of money
+          depends on dict content Dictionnary,
+                     key content integer
+      }
+    }
+
+    #[derive(Clone, Debug, PartialEq, Default)]
+    pub struct Dictionnary(BTreeMap<Integer, Money>);
+
+    impl Equal for Dictionnary {
+        fn equal(&self, other: &Self, _: Site) -> Result<bool, Error> {
+            Ok(self == other)
+        }
+    }
+
+    impl Compare for Dictionnary {
+        fn compare(&self, other: &Self, _: Site) -> Result<std::cmp::Ordering, Error> {
+            Ok(self.0.iter().cmp(other.0.iter()))
+        }
+    }
+
+    pub fn empty() -> Result<Dictionnary, Error> {
+        Ok(Dictionnary::default())
+    }
+
+    pub fn store(dict: Dictionnary, key: Integer, value: Money) -> Result<Dictionnary, Error> {
+        let mut dict = dict;
+        dict.0.insert(key, value);
+        Ok(dict)
+    }
+
+    pub fn find(dict: Dictionnary, key: Integer) -> Result<Option<Money>, Error> {
+        Ok(dict.0.get(&key).cloned())
+    }
+}
+
+/// tests/modules/good/dictionnary_use.catala_en
+mod dictionnary_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Dictionnary_ext as Dict
+
+      declaration scope S:
+        internal dict content Dict.Dictionnary
+        output o content (optional of money, optional of money, optional of money)
+
+      declaration dict_of_list content Dict.Dictionnary
+        depends on bindings content list of (integer, money)
+        equals
+        combine all (k, v) among bindings in dict initially Dict.empty
+          with Dict.store of dict, k, v
+
+      scope S:
+        definition dict equals dict_of_list of [
+          (1, $10);
+          (2, $12);
+          (3, $14);
+          (4, $22);
+          (5, $11);
+          (6, $7);
+          (12, $1)
+        ]
+        definition o equals ((Dict.find of dict, 3), (Dict.find of dict, 7), (Dict.find of dict, 1))
+    }
+}
+
+#[test]
+fn dictionnary_use() {
+    // derived (Catala records no output): keys 3 and 1 are stored, 7 is not.
+    let out = dictionnary_use::s(&dictionnary_use::SIn {}).unwrap();
+    assert_eq!(out.o, (Some(Money::from_cents(1_400)), None, Some(Money::from_cents(1_000))));
+}
+
+/// tests/typing/good/abstract.catala_en
+mod abstract_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Dictionnary_ext
+
+      metadata {
+        declaration scope S:
+          context output foo content list of Dictionnary_ext.Dictionnary
+          output bar content integer
+      }
+
+      scope S:
+        definition foo equals []
+        definition bar equals 1
+    }
+}
+
+#[test]
+fn abstract_use() {
+    // Catala: foo = [], bar = 1
+    let out = abstract_use::s(&abstract_use::SIn { foo: None }).unwrap();
+    assert!(out.foo.is_empty());
+    assert_eq!(out.bar, 1.into());
+}

@@ -59,6 +59,9 @@ pub struct StructDecl {
     pub docs: Vec<String>,
     pub name: Ident,
     pub fields: Vec<(Ident, Type)>,
+    /// `declaration type Name: external`: an abstract type of an external
+    /// module, written in Rust by hand. It has no fields.
+    pub external: bool,
 }
 
 /// `declaration enumeration Name: -- Case [content type] ...`
