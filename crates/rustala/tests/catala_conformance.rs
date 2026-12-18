@@ -2645,9 +2645,8 @@ mod date_uncomparable_duration {
     }
 }
 
-/// tests/typing/good/polymorphism.catala_en, without `many_vars` and `foo`:
-/// `many_vars of 0` leaves the type variables `a`, `d` and `e` undetermined,
-/// which Catala accepts and Rust does not.
+/// tests/typing/good/polymorphism.catala_en. `many_vars of 0` leaves the type
+/// variables `a`, `d` and `e` undetermined; Rustala fixes them to `()`.
 mod typing_polymorphism {
     use super::*;
     rustala! {
@@ -2677,10 +2676,25 @@ mod typing_polymorphism {
         depends on x content anything of type t,
                    y content anything of type t
         equals [x; y]
+
+      declaration many_vars content (list of anything of type a,
+                                     list of anything of type b,
+                                     list of anything of type c,
+                                     list of anything of type d,
+                                     list of anything of type c,
+                                     list of anything of type b,
+                                     list of anything of type e)
+        depends on dummy content anything of type b
+        equals ([], [], [], [], [], [], [])
+
+      declaration foo content list of date equals
+        let vs equals many_vars of 0 in
+        vs.3 ++ vs.5
     }
 
     #[test]
     fn catala() {
+        assert_eq!(foo().unwrap(), Vec::<rustala::Date>::new());
         let out = s(&SIn {}).unwrap();
         assert_eq!(out.a, 12.into());
         assert_eq!(out.b, rustala::runtime::lit::date("2025", "01", "01"));

@@ -451,7 +451,7 @@ impl Expr {
         }
     }
 
-    fn children(&self) -> Vec<&Expr> {
+    pub fn children(&self) -> Vec<&Expr> {
         match self {
             Expr::Integer(..)
             | Expr::Decimal(..)
