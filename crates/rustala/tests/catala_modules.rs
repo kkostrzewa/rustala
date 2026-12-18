@@ -879,3 +879,37 @@ fn abstract_use() {
     assert!(out.foo.is_empty());
     assert_eq!(out.bar, 1.into());
 }
+
+/// A program's own enumeration hides a used module's for a shared
+/// constructor name, as Catala's `get_possible_c_uids` does (the case of
+/// `SituationObligationScolaire` in catala-examples).
+mod own_constructor_first {
+    use rustala::rustala;
+    rustala! {
+      > Using Mod_sub_enum
+
+      declaration enumeration Local:
+        -- A
+        -- B
+
+      declaration scope S:
+        output own content Local
+        output theirs content Mod_sub_enum
+        output is_a content boolean
+
+      scope S:
+        definition own equals A
+        definition theirs equals Mod_sub_enum.Mod_sub_enum.A
+        definition is_a equals match own with pattern
+          -- A: true
+          -- B: false
+    }
+}
+
+#[test]
+fn own_constructor_first() {
+    let out = own_constructor_first::s(&own_constructor_first::SIn {}).unwrap();
+    assert_eq!(out.own, own_constructor_first::Local::A);
+    assert_eq!(out.theirs, mod_sub_enum::Mod_sub_enum::A);
+    assert!(out.is_a);
+}
