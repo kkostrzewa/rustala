@@ -5,6 +5,25 @@ use syn::Ident;
 
 pub struct Program {
     pub items: Vec<Item>,
+    /// `> Module Name`: the program is a module that others can use.
+    pub module: Option<Ident>,
+    /// `> Using Name [as Alias]`: the real module name and the alias.
+    pub usings: Vec<(Ident, Ident)>,
+    /// Declarations of the modules this one uses, directly or not, with
+    /// their names mangled (see `modules.rs`).
+    pub imports: Vec<Import>,
+    /// The `@interface` blocks received, as tokens, to pass on to users of
+    /// this module.
+    pub interfaces: proc_macro2::TokenStream,
+    /// A module named by `> Using` whose declarations have not been loaded
+    /// yet: the macro asks that module for them and runs again.
+    pub missing: Option<Ident>,
+}
+
+/// The declarations of a module that another uses.
+pub struct Import {
+    pub module: Ident,
+    pub items: Vec<Item>,
 }
 
 pub enum Item {

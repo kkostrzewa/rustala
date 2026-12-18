@@ -34,6 +34,7 @@ construct for construct.
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
 | `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload` and part of `tests/stdlib/date` and `tests/stdlib/list`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_modules.rs` | Catala's own `tests/modules` programs without external code, and the module tests of `tests/name_resolution`, ported | Passing |
 | `crates/rustala/tests/catala_variable_state.rs` | Catala's own `tests/variable_state` programs, ported | Passing |
 | `crates/rustala/tests/variable_states.rs` | Variable states beyond Catala's tests | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
@@ -69,6 +70,13 @@ construct for construct.
 - Types `integer`, `decimal`, `money`, `boolean`, `date`, `duration`, tuples such as `(money, integer)`,
   lists such as `list of money`,
   declared structures and enumerations, and a scope's name for the type of its result
+- Modules: `> Module Name` at the top of a block makes it a module, which
+  must sit in the Rust module `name` (the name in lower case); `> Using Name`
+  or `> Using Name as Alias` in a sibling block lets it use the module's
+  structures, enumerations, scopes and top-level definitions as `Alias.x`
+  (also `Alias.Inner.x` through modules that module uses, and a type's name
+  alone when no type of the block has it). Unlike Catala, every declaration
+  is public: Rustala has no `catala-metadata` blocks
 - Variable states: a scope variable declared with `state a state b ...` after
   its type, each state defined with `definition x state a ...` (or `rule x
   state a ...`). In a definition of a later state, `x` is the previous state;
