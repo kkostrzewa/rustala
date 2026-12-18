@@ -175,8 +175,7 @@ pub mod money {
     }
 }
 
-/// The functions of Catala's `List` module (`stdlib/list_en.catala_en`) that
-/// need no `optional`.
+/// The functions of Catala's `List` module (`stdlib/list_en.catala_en`).
 pub mod list {
     use num_bigint::BigInt;
     use num_traits::ToPrimitive;
@@ -214,6 +213,21 @@ pub mod list {
     /// The list without its last element; an empty list is unchanged.
     pub fn remove_last_element<T: Clone>(l: &[T], site: Site) -> Result<Vec<T>, Error> {
         remove_nth_element(l, &BigInt::from(l.len()), site)
+    }
+
+    /// The element at `index` (from 1), or `None` outside the list.
+    pub fn nth_element<T: Clone>(l: &[T], index: &Integer, _: Site) -> Result<Option<T>, Error> {
+        Ok(index.to_usize().filter(|i| (1..=l.len()).contains(i)).map(|i| l[i - 1].clone()))
+    }
+
+    /// The first element, or `None` for an empty list.
+    pub fn first_element<T: Clone>(l: &[T], _: Site) -> Result<Option<T>, Error> {
+        Ok(l.first().cloned())
+    }
+
+    /// The last element, or `None` for an empty list.
+    pub fn last_element<T: Clone>(l: &[T], _: Site) -> Result<Option<T>, Error> {
+        Ok(l.last().cloned())
     }
 
     /// The list in reverse order.

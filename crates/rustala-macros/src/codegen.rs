@@ -69,6 +69,10 @@ fn rust_type(ty: &Type) -> TokenStream {
             let t = rust_type(t);
             quote!(::std::vec::Vec<#t>)
         }
+        Type::Optional(t) => {
+            let t = rust_type(t);
+            quote!(::core::option::Option<#t>)
+        }
         Type::Function(params, result) => {
             let argument = argument_type(params);
             let result = rust_type(result);
@@ -489,7 +493,7 @@ fn comparable(ty: &Type, types: &Types, seen: &mut Vec<String>) -> bool {
     match ty {
         Type::Function(..) => false,
         Type::Tuple(items) => items.iter().all(|t| comparable(t, types, seen)),
-        Type::List(t) => comparable(t, types, seen),
+        Type::List(t) | Type::Optional(t) => comparable(t, types, seen),
         Type::Named(name) => {
             let key = name.to_string();
             if seen.contains(&key) {
@@ -1273,7 +1277,14 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
                     None => return Err(Error::new(root.span(), format!("unknown variable `{root}`"))),
                 }
             }
-            quote!(#root #(.#fields)* .clone())
+            let untyped = fields.is_empty() && locals.iter().rev().find(|l| l.name == *root).is_some_and(|l| l.ty.is_none());
+            if untyped {
+                // `x.clone()` can't be resolved before Rust knows `x`'s
+                // type, as for `among []`, but `Clone::clone(&x)` can.
+                quote!(::core::clone::Clone::clone(&#root))
+            } else {
+                quote!(#root #(.#fields)* .clone())
+            }
         }
         Expr::Var(_) => unreachable!(),
         Expr::Field(base, field) => {
@@ -1356,6 +1367,17 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let enumeration = &decl.name;
             let (case, payload) = &decl.cases[index];
             let case = Ident::new(&case.to_string(), c.case.span());
+            if decl.builtin {
+                return match (index, content) {
+                    (0, None) => Ok(quote_spanned!(c.case.span()=> ::core::option::Option::None)),
+                    (0, Some(_)) => Err(Error::new(c.case.span(), "the constructor Absent has no content")),
+                    (_, Some(content)) => {
+                        let content = expr(content, cx, locals)?;
+                        Ok(quote_spanned!(c.case.span()=> ::core::option::Option::Some(#content)))
+                    }
+                    (_, None) => Err(Error::new(c.case.span(), "the constructor Present needs content: `Present content ...`")),
+                };
+            }
             match (content, payload) {
                 (None, None) => quote!(#enumeration::#case),
                 (Some(content), Some(_)) => {
@@ -1376,7 +1398,7 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::Match(scrutinee, arms, span) => {
             let checked = enums::check_match(cx.types, arms, *span)?;
             let ty = cx.types.static_type(scrutinee, cx.vars, locals);
-            enums::check_scrutinee(ty, checked.enumeration, scrutinee_span(scrutinee).unwrap_or(*span))?;
+            enums::check_scrutinee(ty.clone(), checked.enumeration, scrutinee_span(scrutinee).unwrap_or(*span))?;
             let scrutinee = expr(scrutinee, cx, locals)?;
             let mut out = Vec::new();
             for (arm, alternatives) in arms.iter().zip(&checked.arms) {
@@ -1386,7 +1408,7 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
                     continue;
                 }
                 let mut inner = locals.to_vec();
-                inner.extend(alternatives[0].locals.iter().cloned());
+                inner.extend(typed_locals(&alternatives[0], ty.as_ref()));
                 let body = expr(&arm.body, cx, &inner)?;
                 let units = alternatives[0].unit_bindings();
                 let patterns = alternatives.iter().map(|a| a.tokens());
@@ -1397,12 +1419,12 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::TestPattern(scrutinee, patterns, condition, span) => {
             let alternatives = enums::resolve_alternatives(cx.types, patterns, None)?;
             let ty = cx.types.static_type(scrutinee, cx.vars, locals);
-            enums::check_scrutinee(ty, alternatives[0].decl, scrutinee_span(scrutinee).unwrap_or(*span))?;
+            enums::check_scrutinee(ty.clone(), alternatives[0].decl, scrutinee_span(scrutinee).unwrap_or(*span))?;
             let scrutinee = expr(scrutinee, cx, locals)?;
             let then = match condition {
                 Some(condition) => {
                     let mut inner = locals.to_vec();
-                    inner.extend(alternatives[0].locals.iter().cloned());
+                    inner.extend(typed_locals(&alternatives[0], ty.as_ref()));
                     let units = alternatives[0].unit_bindings();
                     let condition = expr(condition, cx, &inner)?;
                     quote!({ #units #condition })
@@ -1492,6 +1514,22 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
     })
 }
 
+/// The variables a pattern binds, with the type of `Present content x`
+/// taken from the `optional` matched.
+fn typed_locals(alternative: &enums::Resolved, scrutinee: Option<&Type>) -> Vec<Local> {
+    match (alternative.decl.builtin, scrutinee) {
+        (true, Some(Type::Optional(content))) => {
+            let binder = match &alternative.pattern.binding {
+                Binding::None => return Vec::new(),
+                Binding::One(x) => Binder::One(x.clone()),
+                Binding::Tuple(names, _) => Binder::Tuple(names.clone()),
+            };
+            binder_locals(&binder, Some((**content).clone()))
+        }
+        _ => alternative.locals.clone(),
+    }
+}
+
 /// The pattern a binder binds: `x` or `(x, y)`.
 fn binder_pattern(binder: &Binder) -> TokenStream {
     match binder {
@@ -1559,20 +1597,28 @@ fn among_lambda_with(
     let mut patterns = Vec::new();
     // Each parameter's type, where it is known, so that Rust need not infer
     // it from the closure's body (`m.income` on an element of `[]`).
-    let typed = |pattern: TokenStream, ty: &Option<Type>| match ty {
-        Some(ty) if !has_unknown(ty) => {
-            let ty = rust_type(ty);
-            quote!(#pattern: #ty)
+    let typed = |binder: &Binder, ty: &Option<Type>| {
+        let pattern = binder_pattern(binder);
+        match (ty, binder) {
+            (Some(ty), _) if !has_unknown(ty) => {
+                let ty = rust_type(ty);
+                quote!(#pattern: #ty)
+            }
+            // A tuple pattern needs a tuple type, even one Rust infers later.
+            (_, Binder::Tuple(names)) => {
+                let holes = names.iter().map(|_| quote!(_));
+                quote!(#pattern: (#(#holes),*))
+            }
+            _ => pattern,
         }
-        _ => pattern,
     };
     if let Some(acc) = extra {
         inner.extend(binder_locals(acc, extra_ty.clone()));
-        patterns.push(typed(binder_pattern(acc), &extra_ty));
+        patterns.push(typed(acc, &extra_ty));
     }
     let element = cx.types.among_type(among, cx.vars, locals).or(element_hint);
     inner.extend(binder_locals(&among.binder, element.clone()));
-    patterns.push(typed(binder_pattern(&among.binder), &element));
+    patterns.push(typed(&among.binder, &element));
     let body = body(&inner)?;
     Ok(quote!(|#(#patterns),*| -> ::core::result::Result<_, #rt::Error> { ::core::result::Result::Ok(#body) }))
 }
@@ -1598,6 +1644,10 @@ fn list_op(op: &ListOp, span: proc_macro2::Span, cx: &Cx, locals: &[Local]) -> R
         ListOp::ForAll(among, p) => {
             let (list, p) = (among_list(among, cx, locals)?, among_lambda(among, None, None, p, cx, locals)?);
             call(quote!(for_all(#list, #p)))
+        }
+        ListOp::Find(among, p) => {
+            let (list, p) = (among_list(among, cx, locals)?, among_lambda(among, None, None, p, cx, locals)?);
+            call(quote!(find(#list, #p)))
         }
         ListOp::Filter(among, p) => {
             let (list, p) = (among_list(among, cx, locals)?, among_lambda(among, None, None, p, cx, locals)?);
