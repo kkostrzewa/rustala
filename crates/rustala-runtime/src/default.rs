@@ -54,6 +54,8 @@ pub enum Error {
     /// Evaluation reached `impossible`, for example a `match` case the law
     /// says cannot happen.
     Impossible { file: &'static str, line: u32 },
+    /// A division's divisor evaluated to zero.
+    DivisionByZero { file: &'static str, line: u32 },
 }
 
 impl fmt::Display for Error {
@@ -70,6 +72,7 @@ impl fmt::Display for Error {
                 write!(f, "no definition of `{variable}` applies")
             }
             Error::Impossible { file, line } => write!(f, "\"impossible\" computation reached ({file}:{line})"),
+            Error::DivisionByZero { file, line } => write!(f, "division by zero ({file}:{line})"),
         }
     }
 }

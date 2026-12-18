@@ -4,6 +4,7 @@
 
 pub mod default;
 pub mod lit;
+pub mod ops;
 pub mod values;
 
 pub use default::{resolve, Definition, Error, Group, SourceInfo};

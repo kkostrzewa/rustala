@@ -166,7 +166,8 @@ decimal_op!(Add, add, +);
 decimal_op!(Sub, sub, -);
 decimal_op!(Mul, mul, *);
 
-/// TODO: Catala reports division by zero as an error; this panics.
+/// Panics on a zero divisor. Code from `rustala!` calls [`crate::ops::div`]
+/// instead, which returns `Error::DivisionByZero`.
 impl Div for &Decimal {
     type Output = Decimal;
     fn div(self, rhs: &Decimal) -> Decimal {
@@ -183,7 +184,8 @@ impl Neg for &Decimal {
 
 /// `money / money` is a decimal.
 ///
-/// TODO: Catala reports division by zero as an error; this panics.
+/// Panics on a zero divisor. Code from `rustala!` calls [`crate::ops::div`]
+/// instead, which returns `Error::DivisionByZero`.
 impl Div for &Money {
     type Output = Decimal;
     fn div(self, rhs: &Money) -> Decimal {
