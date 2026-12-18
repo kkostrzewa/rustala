@@ -107,6 +107,20 @@ impl<'a> Types<'a> {
                 0
             }
         };
+        // `Module.Case`: only that module's own enumerations, as Catala
+        // resolves the case in the module's context.
+        let candidates: Vec<&'a EnumDecl> = match &c.module {
+            Some(module) => {
+                let prefix = format!("{module}__");
+                let in_module: Vec<&'a EnumDecl> =
+                    candidates.iter().copied().filter(|d| d.name.to_string().starts_with(&prefix)).collect();
+                if in_module.is_empty() {
+                    return Err(Error::new(c.case.span(), format!("Module {module} has no enumeration with the case {case}.")));
+                }
+                in_module
+            }
+            None => candidates.clone(),
+        };
         let best = candidates.iter().map(|d| rank(d)).min().unwrap_or(0);
         let candidates: Vec<&'a EnumDecl> = candidates.iter().copied().filter(|d| rank(d) == best).collect();
         let decl = match &c.enumeration {

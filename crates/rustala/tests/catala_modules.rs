@@ -363,6 +363,27 @@ mod mod_def2 {
     }
 }
 
+/// A constructor qualified by its module only, `Mod_def.Yes`, as
+/// tests/modules/good/text_dict_use.catala_en writes it: Catala resolves the
+/// case among the module's own enumerations.
+mod module_qualified_constructor {
+    use rustala::rustala;
+    rustala! {
+      > Using Mod_def
+
+      declaration scope T:
+        output e content Mod_def
+        output yes content boolean
+
+      scope T:
+        definition e equals Mod_def.Yes
+        definition yes equals
+          match e with pattern
+          -- Mod_def.Yes: true
+          -- anything: false
+    }
+}
+
 /// tests/modules/good/mod_use4.catala_en
 mod mod_use4 {
     use rustala::rustala;
@@ -377,6 +398,14 @@ mod mod_use4 {
         definition r equals (output of Mod_def2.S)
         definition o equals (output of Mod_def2.Mod_def2)
     }
+}
+
+#[test]
+fn module_qualified_constructor() {
+    // derived: `e` is `Yes`.
+    let out = module_qualified_constructor::t(&module_qualified_constructor::TIn {}).unwrap();
+    assert!(out.yes);
+    assert_eq!(out.e, mod_def::Mod_def::Yes);
 }
 
 #[test]

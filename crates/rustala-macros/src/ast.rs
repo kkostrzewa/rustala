@@ -502,6 +502,9 @@ pub enum Conversion {
 #[derive(Clone)]
 pub struct Constructor {
     pub enumeration: Option<Ident>,
+    /// `Module.Case`: the module whose enumerations hold the case, when the
+    /// enumeration is not written.
+    pub module: Option<String>,
     pub case: Ident,
 }
 

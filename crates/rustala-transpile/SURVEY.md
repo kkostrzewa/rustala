@@ -43,14 +43,15 @@ constructor is looked up first in the modules a program names in `> Using`,
 before those they use (PR 45), so all 10 `aides_logement` programs compile;
 and the standard library's French names `Période`, `début` and `fin`, and
 `nom_mois` and `année` of `MoisAnnée`, translate when written without their
-module. catala-examples gives 58 of 59, with 124 of 124 test scopes
-passing, and Catala's tests 172 of 178, with 191 of 191. What is left, by
-programs each would unblock. `rustala!` stops at its first error, so a fix
-may uncover more behind it.
+module (PR 46). The transpiler now emits `#[json = "..."] T` values instead
+of commenting them out, and `rustala!` accepts a constructor qualified by
+its module only (`Mod_def.Yes`). catala-examples gives 58 of 59, with 124 of
+124 test scopes passing, and Catala's tests 174 of 178, with 194 of 194.
+What is left, by programs each would unblock. `rustala!` stops at its first
+error, so a fix may uncover more behind it.
 
 | Programs | Cause | Programs failing |
 |---|---|---|
-| 2 | The transpiler writes `#[json = ...]` as a comment instead of emitting it | `modules/good/text_use`, `text_dict_use` |
 | 2 | `code_location` and implicit position arguments: mismatched types | `attributes/good/implicit_pos`, `json/good/locations` |
 | 1 | A module's own `Period` does not shadow the standard library's | `us_tax_code/tests/test_section_121` |
 | 1 | `let` polymorphism: mismatched types | `typing/good/poly_letin` |
