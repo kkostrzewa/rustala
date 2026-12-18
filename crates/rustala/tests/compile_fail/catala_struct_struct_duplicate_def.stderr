@@ -1,49 +1,5 @@
-error[E0124]: field `fld1` is already declared
- --> tests/compile_fail/catala_struct_struct_duplicate_def.rs:4:1
+error: structure `Str` declares field `fld1` twice
+ --> tests/compile_fail/catala_struct_struct_duplicate_def.rs:7:10
   |
-4 | / rustala::rustala! {
-5 | |   declaration structure Str:
-6 | |     data fld1 content integer
-7 | |     data fld2 content money
-8 | |     data fld1 content date
-9 | | }
-  | | ^
-  | | |
-  | |_field already declared
-  |   `fld1` first declared here
-  |
-  = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0308]: mismatched types
- --> tests/compile_fail/catala_struct_struct_duplicate_def.rs:4:1
-  |
-4 | / rustala::rustala! {
-5 | |   declaration structure Str:
-6 | |     data fld1 content integer
-7 | |     data fld2 content money
-8 | |     data fld1 content date
-9 | | }
-  | | ^
-  | | |
-  | | expected `&Date`, found `&BigInt`
-  | |_arguments to this function are incorrect
-  |   this return type influences the call expression's return type
-  |
-  = note: expected reference `&Date`
-             found reference `&num_bigint::bigint::BigInt`
-note: method defined here
- --> $RUST/core/src/clone.rs
-
-error[E0062]: field `fld1` specified more than once
- --> tests/compile_fail/catala_struct_struct_duplicate_def.rs:4:1
-  |
-4 | / rustala::rustala! {
-5 | |   declaration structure Str:
-6 | |     data fld1 content integer
-7 | |     data fld2 content money
-8 | |     data fld1 content date
-9 | | }
-  | | ^
-  | | |
-  | |_used more than once
-  |   first use of `fld1`
+7 |     data fld1 content date
+  |          ^^^^
