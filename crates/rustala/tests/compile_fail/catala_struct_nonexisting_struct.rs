@@ -1,7 +1,5 @@
 // Ported from Catala tests/struct/bad/nonexisting_struct.catala_en (Apache-2.0).
 // Catala: No struct named Fo found
-// Rustala: rejected because `x.Fo.f` reads a field `Fo`; Rustala does not
-// support `x.Struct.field` yet, so the message differs from Catala's.
 rustala::rustala! {
   declaration structure Foo:
     data f content integer
