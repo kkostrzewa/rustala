@@ -16,10 +16,10 @@ use crate::ast::*;
 const KEYWORDS: &[&str] = &[
     "declaration", "structure", "scope", "data", "content", "input", "internal", "output", "context",
     "label", "exception", "definition", "rule", "under", "condition", "consequence", "equals", "fulfilled",
-    "if", "then", "else", "and", "or", "not", "true", "false", "enumeration", "match", "with", "pattern",
+    "if", "then", "else", "and", "or", "xor", "not", "true", "false", "enumeration", "match", "with", "pattern",
     "anything", "impossible", "let", "in", "of", "depends", "year", "month", "day", "assertion",
     "contains", "sum", "for", "all", "exists", "among", "combine", "to", "such", "that", "sort",
-    "maximum", "minimum", "is", "initially", "state",
+    "maximum", "minimum", "is", "initially", "but", "replace", "state",
 ];
 
 /// Whether the next identifiers are `words`, as for Catala's tokens of
@@ -698,22 +698,52 @@ fn parse_expr(input: ParseStream) -> Result<Expr> {
     parse_or(input)
 }
 
-fn parse_or(input: ParseStream) -> Result<Expr> {
-    let mut left = parse_and(input)?;
-    while peek_kw(input, "or") && !peek_words(input, &["or", "if", "list", "empty"]) {
-        let span = kw(input, "or")?;
-        left = Expr::Binary(BinOp::Or, Box::new(left), Box::new(parse_and(input)?), span);
+/// The logical operator that comes next, if any: `and` (not `and then`),
+/// `or` (not `or if list empty`) or `xor`.
+fn peek_logical(input: ParseStream) -> Option<BinOp> {
+    if peek_kw(input, "and") && !peek_words(input, &["and", "then"]) {
+        Some(BinOp::And)
+    } else if peek_kw(input, "or") && !peek_words(input, &["or", "if", "list", "empty"]) {
+        Some(BinOp::Or)
+    } else if peek_kw(input, "xor") {
+        Some(BinOp::Xor)
+    } else {
+        None
     }
-    Ok(left)
 }
 
-fn parse_and(input: ParseStream) -> Result<Expr> {
-    let mut left = parse_and_operand(input)?;
-    while peek_kw(input, "and") && !peek_words(input, &["and", "then"]) {
-        let span = kw(input, "and")?;
-        left = Expr::Binary(BinOp::And, Box::new(left), Box::new(parse_and_operand(input)?), span);
+/// `a and b and c`, `a or b`, `a xor b`. As in Catala, `and`, `or` and `xor`
+/// have the same precedence, and mixing them needs parentheses.
+fn parse_or(input: ParseStream) -> Result<Expr> {
+    let first = parse_and_operand(input)?;
+    let mut rest = Vec::new();
+    let mut first_op: Option<(BinOp, Span)> = None;
+    while let Some(op) = peek_logical(input) {
+        let span = Ident::parse_any(input)?.span();
+        match &first_op {
+            Some((first, first_span)) if *first != op => {
+                let mut err = syn::Error::new(span, "Mixing `and`, `or` and `xor` needs parentheses to say which comes first");
+                err.combine(syn::Error::new(*first_span, "the other operator"));
+                return Err(err);
+            }
+            Some(_) => {}
+            None => first_op = Some((op, span)),
+        }
+        rest.push((span, parse_and_operand(input)?));
     }
-    Ok(left)
+    let Some((op, _)) = first_op else { return Ok(first) };
+    // Right-associative, as in Catala: `a and (b and c)`.
+    let mut operands = vec![first];
+    let mut spans = Vec::new();
+    for (span, e) in rest {
+        spans.push(span);
+        operands.push(e);
+    }
+    let mut right = operands.pop().unwrap();
+    while let (Some(left), Some(span)) = (operands.pop(), spans.pop()) {
+        right = Expr::Binary(op, Box::new(left), Box::new(right), span);
+    }
+    Ok(right)
 }
 
 /// In `e with pattern C content x and x > 1`, everything after `and` can read
@@ -723,7 +753,7 @@ fn parse_and_operand(input: ParseStream) -> Result<Expr> {
     if let Expr::TestPattern(_, patterns, condition @ None, _) = &mut operand {
         if patterns.iter().any(|p| !p.binding.names().is_empty()) && peek_kw(input, "and") && !peek_words(input, &["and", "then"]) {
             kw(input, "and")?;
-            *condition = Some(Box::new(parse_and(input)?));
+            *condition = Some(Box::new(parse_or(input)?));
         }
     }
     Ok(operand)
@@ -888,7 +918,13 @@ fn parse_unary(input: ParseStream) -> Result<Expr> {
                 input.parse::<Token![.]>()?;
             }
             let field = name(input, "a field name")?;
-            expr = Expr::Field(Box::new(expr), field);
+            // `x.S.f`: a capitalized name followed by `.` names the
+            // structure, as fields start with a lowercase letter.
+            if field.to_string().starts_with(char::is_uppercase) && input.peek(Token![.]) {
+                expr = Expr::AsStruct(Box::new(expr), field);
+            } else {
+                expr = Expr::Field(Box::new(expr), field);
+            }
         }
     }
     // `f of a, b`: arguments bind tighter than `*`, as in Catala, so
@@ -902,6 +938,10 @@ fn parse_unary(input: ParseStream) -> Result<Expr> {
         }
         expr = Expr::Call(Box::new(expr), args, span);
     }
+    while peek_words(input, &["but", "replace"]) {
+        let span = words(input, &["but", "replace"])?;
+        expr = Expr::Replace(Box::new(expr), parse_fields(input)?, span);
+    }
     while peek_kw(input, "contains") {
         let span = kw(input, "contains")?;
         let element = parse_unary(input)?;
@@ -911,6 +951,11 @@ fn parse_unary(input: ParseStream) -> Result<Expr> {
 }
 
 fn parse_primary(input: ParseStream) -> Result<Expr> {
+    // `x + if c then a else b`: as in Catala, `if` and `let` may be an
+    // operand, and reach as far right as they can.
+    if peek_kw(input, "if") || peek_kw(input, "let") {
+        return parse_expr(input);
+    }
     if input.peek(syn::token::Paren) {
         let span = input.span();
         let content;

@@ -274,6 +274,14 @@ pub fn generate(mut program: Program) -> Result<TokenStream> {
         .collect();
     let globals: HashMap<String, &TopDef> = topdefs.iter().map(|t| (t.name.to_string(), t)).collect();
     for s in &structs[..own_structs] {
+        if s.fields.is_empty() {
+            return Err(Error::new(s.name.span(), format!("No fields defined for structure `{}`. Please define at least one.", s.name)));
+        }
+        for (i, (field, _)) in s.fields.iter().enumerate() {
+            if s.fields[..i].iter().any(|(f, _)| f == field) {
+                return Err(Error::new(field.span(), format!("structure `{}` declares field `{field}` twice", s.name)));
+            }
+        }
         out.extend(structure(s));
         out.extend(struct_equal(s, &types));
         out.extend(struct_compare(s, &types));
@@ -991,12 +999,12 @@ fn scope(
     Ok(quote! {
         #[doc = #in_doc]
         #[derive(Clone, Debug, PartialEq)]
-        #[allow(non_camel_case_types)]
+        #[allow(non_camel_case_types, non_snake_case)]
         pub struct #in_name { #(#in_fields,)* }
 
         #[doc = #out_doc]
         #[derive(Clone, Debug, PartialEq)]
-        #[allow(non_camel_case_types)]
+        #[allow(non_camel_case_types, non_snake_case)]
         pub struct #out_name { #(#out_fields,)* }
 
         #[doc = #alias_doc]
@@ -1383,6 +1391,29 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::Var(_) => unreachable!(),
         // Lowered by `states::lower`.
         Expr::State(..) => unreachable!(),
+        Expr::AsStruct(base, name) => {
+            if !cx.types.structs.contains_key(&name.to_string()) {
+                return Err(Error::new(name.span(), format!("`{name}` is not a structure")));
+            }
+            let base = expr(base, cx, locals)?;
+            let value = Ident::new("value", proc_macro2::Span::mixed_site());
+            quote_spanned!(name.span()=> { let #value: #name = #base; #value })
+        }
+        Expr::Replace(base, fields, span) => {
+            let base = expr(base, cx, locals)?;
+            let value = Ident::new("value", proc_macro2::Span::mixed_site());
+            let mut seen: Vec<String> = Vec::new();
+            let mut sets = Vec::new();
+            for (field, e) in fields {
+                if seen.contains(&field.to_string()) {
+                    return Err(Error::new(field.span(), format!("field `{field}` is replaced twice")));
+                }
+                seen.push(field.to_string());
+                let e = expr(e, cx, locals)?;
+                sets.push(quote_spanned!(field.span()=> #value.#field = #e;));
+            }
+            quote_spanned!(*span=> { let mut #value = #base; #(#sets)* #value })
+        }
         Expr::Field(base, field) => {
             if let Expr::ScopeCall(scope, ..) = base.as_ref() {
                 if let Some(callee) = cx.scopes.get(&scope.to_string()) {
@@ -1426,6 +1457,7 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let function = match op {
                 BinOp::And => return Ok(quote_spanned!(*span=> ((#a) && (#b)))),
                 BinOp::Or => return Ok(quote_spanned!(*span=> ((#a) || (#b)))),
+                BinOp::Xor => return Ok(quote_spanned!(*span=> (::core::convert::identity::<bool>(#a) != ::core::convert::identity::<bool>(#b)))),
                 BinOp::Add => quote!(add),
                 BinOp::Sub => quote!(sub),
                 BinOp::Mul => quote!(mul),

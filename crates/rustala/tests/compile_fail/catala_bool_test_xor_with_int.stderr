@@ -1,0 +1,44 @@
+error[E0308]: mismatched types
+ --> tests/compile_fail/catala_bool_test_xor_with_int.rs:3:1
+  |
+3 | / rustala::rustala! {
+4 | |   declaration scope TestXorWithInt:
+5 | |     context test_var content integer
+... |
+8 | |     definition test_var equals 10 xor 20
+  | |                                   --- arguments to this function are incorrect
+9 | | }
+  | |_^ expected `bool`, found `BigInt`
+  |
+help: the return type of this call is `num_bigint::bigint::BigInt` due to the type of the argument passed
+ --> tests/compile_fail/catala_bool_test_xor_with_int.rs:8:35
+  |
+3 | / rustala::rustala! {
+4 | |   declaration scope TestXorWithInt:
+5 | |     context test_var content integer
+... |
+8 | |     definition test_var equals 10 xor 20
+  | |                                   ^^^
+9 | | }
+  | |_- this argument influences the return type of `identity`
+note: function defined here
+ --> $RUST/core/src/convert/mod.rs
+  = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: `?` operator has incompatible types
+ --> tests/compile_fail/catala_bool_test_xor_with_int.rs:3:1
+  |
+3 | / rustala::rustala! {
+4 | |   declaration scope TestXorWithInt:
+5 | |     context test_var content integer
+... |
+8 | |     definition test_var equals 10 xor 20
+9 | | }
+  | |_^ expected `BigInt`, found `bool`
+  |
+  = note: `?` operator cannot convert from `bool` to `num_bigint::bigint::BigInt`
+  = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: call `Into::into` on this expression to convert `bool` into `num_bigint::bigint::BigInt`
+  |
+9 | }.into()
+  |  +++++++
