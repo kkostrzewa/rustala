@@ -1,0 +1,5 @@
+error: this exception has no unlabelled definition of `x` to apply to
+ --> tests/compile_fail/catala_missing_unlabeled_definition.rs:7:5
+  |
+7 |     exception
+  |     ^^^^^^^^^

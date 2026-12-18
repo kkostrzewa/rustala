@@ -6,8 +6,12 @@
 //!
 //! 1. Evaluate every exception group. If more than one produces a value, that is
 //!    a conflict. If exactly one does, its value wins.
-//! 2. Otherwise, check the group's own definitions. If more than one condition
-//!    holds, that is a conflict. If exactly one holds, its consequence is the value.
+//! 2. Otherwise, check the group's own definitions. If exactly one condition
+//!    holds, or several hold but their consequences are the same expression,
+//!    that consequence is the value. If definitions with different
+//!    consequences hold, that is a conflict. (Catala merges definitions whose
+//!    consequences are the same expression; see its test
+//!    `tests/exception/good/two_exceptions_same_outcome.catala_en`.)
 //! 3. Otherwise the group is empty, and its parent falls back to its own definitions.
 
 use std::fmt;
@@ -73,6 +77,9 @@ pub type Thunk<'a, T> = Box<dyn Fn() -> Result<T, Error> + 'a>;
 /// One `definition ... under condition ... consequence equals ...`.
 pub struct Definition<'a, T> {
     pub info: SourceInfo,
+    /// The consequence's source expression. Definitions in a group with the
+    /// same key never conflict with each other.
+    pub key: &'static str,
     pub condition: Thunk<'a, bool>,
     pub consequence: Thunk<'a, T>,
 }
@@ -80,19 +87,21 @@ pub struct Definition<'a, T> {
 impl<'a, T> Definition<'a, T> {
     pub fn new(
         info: SourceInfo,
+        key: &'static str,
         condition: impl Fn() -> Result<bool, Error> + 'a,
         consequence: impl Fn() -> Result<T, Error> + 'a,
     ) -> Self {
         Definition {
             info,
+            key,
             condition: Box::new(condition),
             consequence: Box::new(consequence),
         }
     }
 
     /// A definition with no `under condition`.
-    pub fn always(info: SourceInfo, consequence: impl Fn() -> Result<T, Error> + 'a) -> Self {
-        Self::new(info, || Ok(true), consequence)
+    pub fn always(info: SourceInfo, key: &'static str, consequence: impl Fn() -> Result<T, Error> + 'a) -> Self {
+        Self::new(info, key, || Ok(true), consequence)
     }
 }
 
@@ -141,7 +150,9 @@ impl<'a, T> Group<'a, T> {
         }
         match applicable.as_slice() {
             [] => Ok(None),
-            [only] => Ok(Some(((only.consequence)()?, only.info))),
+            [first, rest @ ..] if rest.iter().all(|d| d.key == first.key) => {
+                Ok(Some(((first.consequence)()?, first.info)))
+            }
             several => Err(Error::Conflict {
                 variable,
                 applicable: several.iter().map(|d| d.info).collect(),
@@ -173,15 +184,15 @@ mod tests {
 
     #[test]
     fn exception_overrides_base() {
-        let root = Group::new(vec![Definition::always(info("base"), || Ok(1))])
-            .with_exceptions(vec![Group::new(vec![Definition::always(info("ex"), || Ok(2))])]);
+        let root = Group::new(vec![Definition::always(info("base"), "1", || Ok(1))])
+            .with_exceptions(vec![Group::new(vec![Definition::always(info("ex"), "2", || Ok(2))])]);
         assert_eq!(resolve("x", &root), Ok(2));
     }
 
     #[test]
     fn inapplicable_exception_falls_back_to_base() {
-        let root = Group::new(vec![Definition::always(info("base"), || Ok(1))]).with_exceptions(
-            vec![Group::new(vec![Definition::new(info("ex"), || Ok(false), || Ok(2))])],
+        let root = Group::new(vec![Definition::always(info("base"), "1", || Ok(1))]).with_exceptions(
+            vec![Group::new(vec![Definition::new(info("ex"), "2", || Ok(false), || Ok(2))])],
         );
         assert_eq!(resolve("x", &root), Ok(1));
     }
@@ -189,8 +200,8 @@ mod tests {
     #[test]
     fn two_applicable_definitions_conflict() {
         let root = Group::new(vec![
-            Definition::always(info("a"), || Ok(1)),
-            Definition::always(info("b"), || Ok(2)),
+            Definition::always(info("a"), "1", || Ok(1)),
+            Definition::always(info("b"), "2", || Ok(2)),
         ]);
         match resolve("x", &root) {
             Err(Error::Conflict { applicable, .. }) => assert_eq!(applicable.len(), 2),
@@ -200,16 +211,25 @@ mod tests {
 
     #[test]
     fn two_applicable_exceptions_conflict() {
-        let root = Group::new(vec![Definition::always(info("base"), || Ok(0))]).with_exceptions(vec![
-            Group::new(vec![Definition::always(info("e1"), || Ok(1))]),
-            Group::new(vec![Definition::always(info("e2"), || Ok(2))]),
+        let root = Group::new(vec![Definition::always(info("base"), "0", || Ok(0))]).with_exceptions(vec![
+            Group::new(vec![Definition::always(info("e1"), "1", || Ok(1))]),
+            Group::new(vec![Definition::always(info("e2"), "2", || Ok(2))]),
         ]);
         assert!(matches!(resolve("x", &root), Err(Error::Conflict { .. })));
     }
 
     #[test]
+    fn same_consequence_does_not_conflict() {
+        let root = Group::new(vec![
+            Definition::always(info("a"), "0", || Ok(0)),
+            Definition::always(info("b"), "0", || Ok(0)),
+        ]);
+        assert_eq!(resolve("x", &root), Ok(0));
+    }
+
+    #[test]
     fn nothing_applies() {
-        let root: Group<i32> = Group::new(vec![Definition::new(info("a"), || Ok(false), || Ok(1))]);
+        let root: Group<i32> = Group::new(vec![Definition::new(info("a"), "1", || Ok(false), || Ok(1))]);
         assert_eq!(resolve("x", &root), Err(Error::NoDefinitionApplies { variable: "x" }));
     }
 }

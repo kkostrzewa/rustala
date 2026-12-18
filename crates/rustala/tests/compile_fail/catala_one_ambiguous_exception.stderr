@@ -1,0 +1,5 @@
+error: this exception could apply to any of the 2 unlabelled definitions of `y`; use labels to say which
+  --> tests/compile_fail/catala_one_ambiguous_exception.rs:13:5
+   |
+13 |     exception
+   |     ^^^^^^^^^

@@ -1,0 +1,5 @@
+error: unknown label for the variable `x`: `base_y`
+  --> tests/compile_fail/catala_dangling_exception.rs:10:15
+   |
+10 |     exception base_y
+   |               ^^^^^^

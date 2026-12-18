@@ -33,29 +33,52 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception` and `tests/default` programs, ported | Passing |
+| `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
 ## What `rustala!` supports
 
 - `declaration structure` with `data` fields
-- `declaration scope` with `input`, `internal` and `output` variables
+- `declaration scope` with `input`, `internal`, `output`, `context` and
+  `context output` variables, declared with `content <type>` or `condition`
 - Types `integer`, `decimal`, `money`, `boolean` and declared structures
-- `scope` blocks, several per scope, with `label`, `exception`,
-  `definition x equals e` and `definition x under condition c consequence equals e`
+- `scope` blocks, several per scope, with `label`, `exception <label>`,
+  `exception` alone (an exception to the variable's only unlabelled definition),
+  `definition x equals e`, `definition x under condition c consequence equals e`
+  and `rule x [under condition c consequence] [not] fulfilled`
 - Expressions: `+ - * /`, `= != < <= > >=`, `and or not`, `if then else`,
   field access, and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`
 
 It generates `struct ScopeIn`, `struct ScopeOut` and `fn scope(&ScopeIn) -> Result<ScopeOut, Error>`.
+`ScopeIn` holds the inputs, and each `context` variable as an `Option`: `Some`
+overrides the scope's definitions, `None` uses them.
+
+## Semantics
+
+These follow Catala and are checked against Catala's own tests
+(`tests/catala_conformance.rs`):
+
+- Labels belong to one variable; the same label name can be used on several variables.
+- Definitions in the same group whose consequences are the same expression do not
+  conflict (Catala merges them). Different consequences that apply together conflict.
+- A `condition` is false unless a rule applies.
+- An internal variable that is never defined and never read is accepted.
+
+Rule for compile-time checks: Rustala may reject at compile time a program that
+Catala would always reject when run, but must accept every program Catala runs
+successfully. Catala's warnings (such as identical definitions) are not reported,
+because a macro cannot emit warnings on stable Rust.
 
 Checked at compile time: unknown scopes, variables and labels; a definition of
-an input; an output or internal variable with no definition; a label on two
-variables; cycles between exceptions and between variables; money with more
-than 2 decimal places; `==`. Rust's type checker catches type errors
+an input; an exception to itself, to an unknown label, or `exception` with zero
+or several unlabelled definitions; cycles between exceptions and between
+variables; an output, or an internal variable that is read, with no definition;
+money with more than 2 decimal places; `==`. Rust's type checker catches type errors
 (`integer * decimal`), and the error points at the operator, but the message
 names Rust types such as `BigInt`.
 
-Not supported yet: `context` variables, `rule`, `assertion`, enumerations
+Not supported yet: `assertion`, structure literals, enumerations
 and `match`, lists, dates and durations, calling one scope from another,
 `decimal of` and other conversions.
 
