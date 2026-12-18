@@ -266,6 +266,9 @@ else constrains, is rejected because Rust must pick a type for it.
 
 ## Differences from Catala syntax
 
+Every known difference from Catala, not only syntax, is listed in
+[docs/catala-differences.md](docs/catala-differences.md).
+
 Everything inside a `rustala!` block is Catala syntax except:
 
 | Catala | Rustala | Why |
