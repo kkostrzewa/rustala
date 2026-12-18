@@ -3345,8 +3345,7 @@ mod array_aggregation_3 {
     }
 }
 
-/// tests/array/good/arg_extremum.catala_en, scopes `B` without `argmax2`
-/// (`is maximum` on a structure needs `<` on structures) and `C` with
+/// tests/array/good/arg_extremum.catala_en, scopes `B` and `C` with
 /// `min_assoc` declared for money rather than `anything of type t`.
 mod array_arg_extremum {
     use super::*;
@@ -3368,6 +3367,7 @@ mod array_arg_extremum {
       declaration scope B:
          a scope A
          output argmax content S
+         output argmax2 content S
          output argmin content S
          output argmin2 content S
 
@@ -3375,6 +3375,8 @@ mod array_arg_extremum {
          definition argmax equals
            (content of m among a.x such that m.income * 2.0 is maximum
             or if list empty then S { -- id: -1 --income: $0 })
+         definition argmax2 equals
+           (content of m among a.x such that m is maximum)
          definition argmin equals
            (content of m among a.x such that m.income + $5 is minimum
             or if list empty then S { -- id: -1 --income: $20 })
@@ -3401,6 +3403,7 @@ mod array_arg_extremum {
     fn catala() {
         let out = b(&BIn {}).unwrap();
         assert_eq!(out.argmax, S { id: 1.into(), income: Money::from_cents(900) });
+        assert_eq!(out.argmax2, S { id: 2.into(), income: Money::from_cents(520) });
         assert_eq!(out.argmin, S { id: 0.into(), income: Money::from_cents(0) });
         assert_eq!(out.argmin2, S { id: (-1).into(), income: Money::from_cents(2000) });
         assert_eq!(c(&CIn {}).unwrap().r, ((-1).into(), Money::from_cents(500)));
@@ -4270,5 +4273,289 @@ mod introspection_eq {
         assert!(t_base(&TBaseIn {}).is_ok());
         assert!(t_poly(&TPolyIn {}).is_ok());
         assert!(t_tuple(&TTupleIn {}).is_ok());
+    }
+}
+
+/// tests/introspection/good/cmp.catala_en
+mod introspection_cmp {
+    use super::*;
+    rustala! {
+      declaration scope TBase:
+        output x content list of boolean
+        output y content list of boolean
+
+      scope TBase:
+        definition x equals [
+          false <= false;
+          12 <= 12;
+          12.00 <= 12.00;
+          $12.12 <= $12.12;
+          |2021-01-01| <= |2021-01-01|;
+          1 year + 3 month <= 1 year + 3 month;
+          false < true;
+          12 < 13;
+          12.00 < 121.00;
+          $12.12 < $12.13;
+          |2021-01-01| < |2021-01-02|;
+          1 year + 3 month < 1 year + 4 month
+        ]
+
+        assertion for all a among x we have a
+
+        definition y equals [
+          false > false;
+          12 > 12;
+          12.00 > 12.00;
+          $12.12 > $12.12;
+          |2021-01-01| > |2021-01-01|;
+          1 year + 3 month > 1 year + 3 month;
+          false >= true;
+          12 >= 13;
+          12.00 >= 121.00;
+          $12.12 >= $12.13;
+          |2021-01-01| >= |2021-01-02|;
+          1 year + 3 month >= 1 year + 4 month
+        ]
+
+        assertion for all a among y we have not a
+
+      declaration scope TPoly:
+        output x content list of boolean
+
+      scope TPoly:
+        definition x equals [
+          Absent < Present content $12;
+          Present content $12 < Present content $13;
+          [] < [ 0 ];
+          [ 1; 2; 3; 0 ] < [ 1; 2; 3; 1 ];
+          [ 1; 2; 3; 0 ] < [ 1; 2; 3; 0; 1 ];
+          [ 1; 2; 3; 0 ] < [ 100; 2; 3; 0 ]
+        ]
+
+        assertion for all a among x we have a
+
+      declaration scope TTuple:
+        output x content list of boolean
+
+      scope TTuple:
+        definition x equals [
+          (1, 2) >= (1, 2);
+          (1.12, 1.14, 14.0) >= (1.12, 1.13, 14.1);
+          (1, $2, 3.4, 366 day) >= (1, $2, 3.4, 365 day);
+          (1, (2, 3, 4), (6, 6), (7, (8, 9))) > (1, (2, 3, 4), (5, 6), (7, (8, 9)))
+        ]
+
+        assertion for all a among x we have a
+
+      declaration structure S:
+        data f1 content boolean
+        data f2 content decimal
+        data f3 content list of (money, duration)
+
+      declaration scope TStruct:
+        output y content list of boolean
+
+      scope TStruct:
+        definition y equals [
+          S { -- f1:true -- f2:1.111 --f3:[] } <= S { -- f1:false -- f2:1.111 --f3:[] };
+          S { -- f1:true -- f2:1.111 --f3:[] } > S { -- f1:true -- f2:1.1111 --f3:[] };
+          S { -- f1:true -- f2:1.111 --f3:[($1, 33 day)] } < S { -- f1:true -- f2:1.111 --f3:[] };
+          S { -- f1:false -- f2:1.0 --f3:[($0, 33 day); ($3, 66 day)] } >=
+            S { -- f1:false -- f2:1.0 --f3:[($1, 33 day); ($2, 67 day)] }
+        ]
+
+        assertion for all a among y we have not a
+
+      declaration enumeration E:
+        -- C0
+        -- C1 content boolean
+        -- C2 content decimal
+        -- C3 content list of (money, duration)
+        -- C4 content S
+
+      declaration scope TEnum:
+        output x content list of boolean
+
+      scope TEnum:
+        definition x equals [
+          C0 < C1 content false;
+          C1 content false < C2 content 12.12;
+          C1 content true > C1 content false;
+          C2 content 42.0 >= C2 content 0.0;
+          C3 content [] < C3 content [($1, 33 day)];
+          C3 content [($1, 32 day); ($2, 66 day)] < C3 content [($1, 33 day); ($2, 50 day)];
+          C4 content S { -- f1:true -- f2:1.111 --f3:[] } >
+            C4 content S { -- f1:true -- f2:1.11 --f3:[] }
+        ]
+
+        assertion for all a among x we have a
+    }
+
+    #[test]
+    fn catala() {
+        assert!(t_base(&TBaseIn {}).is_ok());
+        assert!(t_poly(&TPolyIn {}).is_ok());
+        assert!(t_tuple(&TTupleIn {}).is_ok());
+        assert!(t_struct(&TStructIn {}).is_ok());
+        assert!(t_enum(&TEnumIn {}).is_ok());
+    }
+}
+
+/// tests/array/good/sort.catala_en. Catala's `Period` comes from its
+/// standard library; it is declared here.
+mod array_sort {
+    use super::*;
+    rustala! {
+      declaration structure Period:
+        data begin content date
+        data end content date
+
+        declaration l1 content list of (Period, integer) equals
+           []
+        declaration l2 content list of (Period, integer) equals
+           [ (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, 1) ]
+        declaration l3 content list of (Period, integer) equals
+            [
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, 1);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, 2)
+            ]
+        declaration l4 content list of (Period, money) equals
+            [
+              (Period { -- begin: |2020-12-01| -- end: |2020-01-10| }, $7);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, $2);
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, $1);
+              (Period { -- begin: |2020-04-01| -- end: |1999-01-01| }, $3);
+              (Period { -- begin: |2020-06-01| -- end: |2020-01-10| }, $400);
+              (Period { -- begin: |2020-11-01| -- end: |2020-01-10| }, $5);
+              (Period { -- begin: |2020-11-02| -- end: |2020-01-10| }, $6)
+            ]
+        declaration l5 content list of (Period, decimal) equals
+            [
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-04| }, 1.0);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-12| }, 3.0);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, 4.0);
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-03| }, 2.0)
+            ]
+
+      declaration scope Tsort1:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort1:
+        definition o1 equals
+          sort l1 in increasing order
+        definition o2 equals
+          sort l2 in increasing order
+        definition o3 equals
+          sort l3 in increasing order
+        definition o4 equals
+          sort l4 in increasing order
+        definition o5 equals
+          sort l5 in increasing order
+
+      declaration scope Tsort2:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort2:
+        definition o1 equals
+          sort l1 in decreasing order
+        definition o2 equals
+          sort l2 in decreasing order
+        definition o3 equals
+          sort l3 in decreasing order
+        definition o4 equals
+          sort l4 in decreasing order
+        definition o5 equals
+          sort l5 in decreasing order
+
+      declaration scope Tsort3:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort3:
+        definition o1 equals
+          sort all x among l1 in decreasing order of x.1.end
+        definition o2 equals
+          sort all x among l2 in decreasing order of x.1.end
+        definition o3 equals
+          sort all x among l3 in decreasing order of x.1.end
+        definition o4 equals
+          sort all x among l4 in decreasing order of x.1.end
+        definition o5 equals
+          sort all x among l5 in decreasing order of x.1.end
+
+      declaration scope Tsort4:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort4:
+        definition o1 equals
+          sort all (p, x) among l1 in increasing order of x
+        definition o2 equals
+          sort all (p, x) among l2 in increasing order of x
+        definition o3 equals
+          sort all (p, x) among l3 in increasing order of x
+        definition o4 equals
+          sort all (p, x) among l4 in increasing order of x
+        definition o5 equals
+          sort all (p, x) among l5 in increasing order of x
+
+      declaration scope Tsort5:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort5:
+        definition o1 equals
+          sort all (p, x) among l1 in increasing order of p.begin and then x
+        definition o2 equals
+          sort all (p, x) among l2 in increasing order of p.begin and then x
+        definition o3 equals
+          sort all (p, x) among l3 in increasing order of p.begin and then x
+        definition o4 equals
+          sort all (p, x) among l4 in increasing order of p.begin and then x
+        definition o5 equals
+          sort all (p, x) among l5 in increasing order of p.begin and then x
+    }
+
+    /// The second component of each element, as Catala prints it.
+    fn seconds<T: std::fmt::Display>(l: &[(Period, T)]) -> Vec<String> {
+        l.iter().map(|(_, x)| x.to_string()).collect()
+    }
+
+    macro_rules! check {
+        ($out:expr, $o3:expr, $o4:expr, $o5:expr) => {{
+            let out = $out;
+            assert!(out.o1.is_empty());
+            assert_eq!(out.o2, vec![(Period { begin: date("2020-01-01"), end: date("2020-01-10") }, 1.into())]);
+            assert_eq!(seconds(&out.o3), $o3);
+            let o4: Vec<String> = $o4.iter().map(|m: &&str| format!("${m}.00")).collect();
+            assert_eq!(seconds(&out.o4), o4);
+            assert_eq!(seconds(&out.o5), $o5);
+        }};
+    }
+
+    #[test]
+    fn catala() {
+        check!(tsort1(&Tsort1In {}).unwrap(), ["1", "2"], ["1", "2", "3", "400", "5", "6", "7"], ["2.0", "1.0", "4.0", "3.0"]);
+        check!(tsort2(&Tsort2In {}).unwrap(), ["2", "1"], ["7", "6", "5", "400", "3", "2", "1"], ["3.0", "4.0", "1.0", "2.0"]);
+        check!(tsort3(&Tsort3In {}).unwrap(), ["1", "2"], ["7", "2", "1", "400", "5", "6", "3"], ["3.0", "4.0", "1.0", "2.0"]);
+        check!(tsort4(&Tsort4In {}).unwrap(), ["1", "2"], ["1", "2", "3", "5", "6", "7", "400"], ["1.0", "2.0", "3.0", "4.0"]);
+        check!(tsort5(&Tsort5In {}).unwrap(), ["1", "2"], ["1", "2", "3", "400", "5", "6", "7"], ["1.0", "2.0", "3.0", "4.0"]);
     }
 }
