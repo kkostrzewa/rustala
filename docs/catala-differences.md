@@ -185,6 +185,12 @@ such as unknown or duplicate constructors and missing match cases (in
   assertion becomes `if c then ... else true` ([#31](https://github.com/kkostrzewa/rustala/pull/31)).
 - **French syntax** is a translation of tokens into English (from Catala's
   `languages/french.json`), followed by the usual parser ([#33](https://github.com/kkostrzewa/rustala/pull/33)).
+  The standard library's French names have no types to go by: a field
+  `début`, `fin`, `nom_mois` or `année` after `.` or `--` is `Period`'s or
+  `MonthYear`'s unless the program declares a field of that name, and
+  `Période` or `MoisAnnée` alone is the standard library's type unless the
+  program declares one. Catala tells them apart by type, so a program that
+  declares a field `début` and also uses `Période`'s cannot be written.
 - **Ordering of standard library types**: `Period` by `begin` then `end`,
   `MonthYear` by year then month, and `Month` and `Day_of_week` in
   declaration order, as Catala orders structures and enumerations
