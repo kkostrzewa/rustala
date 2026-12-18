@@ -37,6 +37,9 @@ pub struct EnumDecl {
     pub docs: Vec<String>,
     pub name: Ident,
     pub cases: Vec<(Ident, Option<Type>)>,
+    /// Catala's built-in `optional` (`Present content x` and `Absent`),
+    /// which becomes Rust's `Option`.
+    pub builtin: bool,
 }
 
 #[derive(Clone)]
@@ -51,6 +54,8 @@ pub enum Type {
     Tuple(Vec<Type>),
     /// `list of T`.
     List(Box<Type>),
+    /// `optional of T`.
+    Optional(Box<Type>),
     /// `content R depends on x content A, y content B`: the parameters with
     /// their names, and the result.
     Function(Vec<(Ident, Type)>, Box<Type>),
@@ -77,7 +82,7 @@ impl PartialEq for Type {
             | (Type::Duration, Type::Duration) => true,
             (Type::Named(a), Type::Named(b)) => a == b,
             (Type::Tuple(a), Type::Tuple(b)) => a == b,
-            (Type::List(a), Type::List(b)) => a == b,
+            (Type::List(a), Type::List(b)) | (Type::Optional(a), Type::Optional(b)) => a == b,
             (Type::Function(a, r), Type::Function(b, s)) => {
                 r == s && a.len() == b.len() && a.iter().zip(b).all(|((_, x), (_, y))| x == y)
             }
@@ -97,6 +102,7 @@ impl std::fmt::Display for Type {
             Type::Duration => write!(f, "duration"),
             Type::Named(name) => write!(f, "{}", crate::builtins::display_name(&name.to_string())),
             Type::List(t) => write!(f, "list of {t}"),
+            Type::Optional(t) => write!(f, "optional of {t}"),
             Type::Tuple(types) if types.is_empty() => write!(f, "unit"),
             Type::Tuple(types) => {
                 let types: Vec<String> = types.iter().map(|t| t.to_string()).collect();
@@ -346,6 +352,9 @@ pub enum ListOp {
     Extremum { max: bool, list: Expr, default: Option<Expr> },
     /// `content of x among l such that w is maximum [or if list empty then d]`.
     ArgExtremum { max: bool, among: Among, weight: Expr, default: Option<Expr> },
+    /// `content of x among l such that p`: the first element for which `p`
+    /// holds, as an `optional`.
+    Find(Among, Expr),
     /// `sort l in increasing order`, or `sort all x among l in increasing
     /// order of k1 and then k2`.
     Sort { among: Among, keys: Option<Vec<Expr>>, descending: bool },
@@ -530,7 +539,7 @@ impl ListOp {
         }
         match self {
             ListOp::Concat(a, b) | ListOp::Contains(a, b) => vec![a, b],
-            ListOp::Exists(among, p) | ListOp::ForAll(among, p) | ListOp::Filter(among, p) => {
+            ListOp::Exists(among, p) | ListOp::ForAll(among, p) | ListOp::Filter(among, p) | ListOp::Find(among, p) => {
                 let mut v = lists(among);
                 v.push(p);
                 v
@@ -581,7 +590,7 @@ impl ListOp {
                 a.free_variables(bound, out);
                 b.free_variables(bound, out);
             }
-            ListOp::Exists(among, p) | ListOp::ForAll(among, p) | ListOp::Filter(among, p) => {
+            ListOp::Exists(among, p) | ListOp::ForAll(among, p) | ListOp::Filter(among, p) | ListOp::Find(among, p) => {
                 lists(among, bound, out);
                 under(among.binder.names(), &[p], bound, out);
             }

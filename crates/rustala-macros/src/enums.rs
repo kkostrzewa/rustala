@@ -46,6 +46,20 @@ impl<'a> Types<'a> {
         for s in structs {
             types.structs.insert(s.name.to_string(), s);
         }
+        // Catala's `optional`: its constructors are known everywhere. The
+        // declaration lives as long as the macro's expansion.
+        let optional: &'a EnumDecl = Box::leak(Box::new(EnumDecl {
+            docs: Vec::new(),
+            name: Ident::new("Optional", Span::call_site()),
+            cases: vec![
+                (Ident::new("Absent", Span::call_site()), None),
+                (Ident::new("Present", Span::call_site()), Some(Type::Tuple(Vec::new()))),
+            ],
+            builtin: true,
+        }));
+        for (case, _) in &optional.cases {
+            types.constructors.entry(case.to_string()).or_default().push(optional);
+        }
         for e in enums {
             let mut cases: HashMap<String, Span> = HashMap::new();
             for (case, _) in &e.cases {
@@ -146,7 +160,12 @@ impl<'a> Types<'a> {
                 Type::Tuple(types) => types.get(index - 1).cloned(),
                 _ => None,
             },
-            Expr::Constructor(c, _) => self.resolve(c).ok().map(|(decl, _)| Type::Named(decl.name.clone())),
+            Expr::Constructor(c, content) => match self.resolve(c).ok()? {
+                (decl, _) if decl.builtin => {
+                    content.as_ref().and_then(|e| self.static_type(e, vars, locals)).map(|t| Type::Optional(Box::new(t)))
+                }
+                (decl, _) => Some(Type::Named(decl.name.clone())),
+            },
             Expr::Call(f, ..) if matches!(f.as_ref(), Expr::Builtin(..)) => {
                 let Expr::Builtin(module, name) = f.as_ref() else { unreachable!() };
                 crate::builtins::signature(&module.to_string(), &name.to_string()).and_then(|(_, result)| result)
@@ -195,6 +214,7 @@ impl<'a> Types<'a> {
             ListOp::Contains(..) | ListOp::Exists(..) | ListOp::ForAll(..) => Some(Type::Boolean),
             ListOp::Map(among, _, f) => self.static_type(f, vars, &with(element(among))).map(|t| Type::List(Box::new(t))),
             ListOp::Filter(among, _) | ListOp::Sort { among, .. } => self.among_list_type(among, vars, locals),
+            ListOp::Find(among, _) => self.among_type(among, vars, locals).map(|t| Type::Optional(Box::new(t))),
             ListOp::Fold(_, _, init, _) => self.static_type(init, vars, locals),
             ListOp::Sum(ty, _) => Some(ty.clone()),
             ListOp::Count(_) => Some(Type::Integer),
@@ -298,6 +318,14 @@ impl Resolved<'_, '_> {
     }
 
     pub fn tokens(&self) -> TokenStream {
+        if self.decl.builtin {
+            return match (self.index, &self.pattern.binding) {
+                (0, _) => quote!(::core::option::Option::None),
+                (_, Binding::None) => quote!(::core::option::Option::Some(..)),
+                (_, Binding::One(x)) => quote!(::core::option::Option::Some(#x)),
+                (_, Binding::Tuple(names, _)) => quote!(::core::option::Option::Some((#(#names),*))),
+            };
+        }
         let enumeration = path(self.decl);
         let (case, content) = &self.decl.cases[self.index];
         match (&self.pattern.binding, content) {
@@ -337,6 +365,10 @@ pub fn resolve_alternatives<'a, 'p>(
         let (case, content) = &decl.cases[index];
         let locals = match (&pattern.binding, content) {
             (Binding::None, _) => Vec::new(),
+            // `Present content x`: the content's type comes from the value matched.
+            (binding, Some(_)) if decl.builtin => {
+                binding.names().into_iter().map(|name| Local { name: name.clone(), ty: None }).collect()
+            }
             (Binding::One(x), Some(ty)) => vec![Local { name: x.clone(), ty: Some(ty.clone()) }],
             // Catala binds the content of a case without content to the unit value.
             (Binding::One(x), None) => vec![Local { name: x.clone(), ty: Some(Type::Tuple(Vec::new())) }],
@@ -493,7 +525,8 @@ pub fn check_match<'a, 'p>(types: &Types<'a>, arms: &'p [Arm], span: Span) -> Re
 /// constructors of `enumeration`.
 pub fn check_scrutinee(ty: Option<Type>, enumeration: &EnumDecl, span: Span) -> Result<()> {
     match ty {
-        Some(Type::Named(name)) if name == enumeration.name => Ok(()),
+        Some(Type::Optional(_)) if enumeration.builtin => Ok(()),
+        Some(Type::Named(name)) if name == enumeration.name && !enumeration.builtin => Ok(()),
         Some(ty) => Err(Error::new(
             span,
             format!("Incompatible types: got {ty}, expected {}", crate::builtins::display_name(&enumeration.name.to_string())),

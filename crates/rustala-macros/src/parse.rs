@@ -168,6 +168,10 @@ fn parse_type(input: ParseStream) -> Result<Type> {
         words(input, &["list", "of"])?;
         return Ok(Type::List(Box::new(parse_type(input)?)));
     }
+    if peek_words(input, &["optional", "of"]) {
+        words(input, &["optional", "of"])?;
+        return Ok(Type::Optional(Box::new(parse_type(input)?)));
+    }
     let ident = name(input, "a type")?;
     if crate::builtins::is_module(&ident.to_string()) && input.peek(Token![.]) {
         input.parse::<Token![.]>()?;
@@ -278,7 +282,7 @@ fn parse_enumeration(input: ParseStream, docs: Vec<String>) -> Result<EnumDecl> 
             format!("No cases defined for enumeration {name}. Please define at least one."),
         ));
     }
-    Ok(EnumDecl { docs, name, cases })
+    Ok(EnumDecl { docs, name, cases, builtin: false })
 }
 
 fn constructor_name(input: ParseStream) -> Result<Ident> {
@@ -1034,11 +1038,7 @@ fn parse_list_op(input: ParseStream) -> Result<Option<Expr>> {
         words(input, &["such", "that"])?;
         let weight = parse_expr(input)?;
         if !peek_kw(input, "is") {
-            return Err(syn::Error::new(
-                span,
-                "`content of x among l such that p` returns an `optional`, which Rustala does not support yet; \
-                 `content of x among l such that w is maximum` (or `minimum`) is supported",
-            ));
+            return op(ListOp::Find(among, weight), span);
         }
         kw(input, "is")?;
         let max = if peek_kw(input, "maximum") {
@@ -1190,23 +1190,31 @@ fn number(input: ParseStream) -> Result<(String, Span)> {
     Ok((text, span))
 }
 
+/// Whether `b` starts where `a` ends, when the compiler says where they are.
+fn adjacent(a: proc_macro2::Span, b: proc_macro2::Span) -> bool {
+    let (end, start) = (a.end(), b.start());
+    end.line == 0 || (end.line == start.line && end.column == start.column)
+}
+
 /// `$20,000.50`. Rust splits it at the comma into `$`, `20`, `,`, `000.50`.
 /// A comma followed by exactly three digits (and optional decimals) is read
 /// as a thousands separator.
 fn parse_money(input: ParseStream) -> Result<Expr> {
     let span = input.parse::<Token![$]>()?.span;
-    let (mut text, _) = number(input)?;
+    let (mut text, mut last) = number(input)?;
     while !text.contains('.') && input.peek(Token![,]) {
         let fork = input.fork();
-        fork.parse::<Token![,]>()?;
+        let comma = fork.parse::<Token![,]>()?.span;
         if !(fork.peek(LitInt) || fork.peek(LitFloat)) {
             break;
         }
-        let Ok((group, _)) = number(&fork) else { break };
+        let Ok((group, group_span)) = number(&fork) else { break };
         let whole = group.split('.').next().unwrap_or("");
-        if whole.len() != 3 {
+        // `($124, 114.2)` is a tuple: a separator has no space around it.
+        if whole.len() != 3 || !adjacent(last, comma) || !adjacent(comma, group_span) {
             break;
         }
+        last = group_span;
         input.parse::<Token![,]>()?;
         number(input)?;
         text.push_str(&group);
