@@ -58,5 +58,30 @@ Seven failures name no missing feature:
 - `modules/good/mod_use_context`, `name_resolution/good/ambiguous_constr`:
   inlining modules puts two modules' names in one scope.
 
+## Across the rest of the open PR tree
+
+The open PRs #13–#24 form branches that conflict with one another (README,
+`ast.rs`, `codegen.rs`, `parse.rs`), so they cannot be surveyed together.
+Each leaf, surveyed on its own (catala-examples / Catala's tests):
+
+| Leaf branch (PRs) | Examples compile | Tests compile |
+|---|---|---|
+| #22 (#13, #14, #19, #22) | 23 | 139 |
+| #20 (#13, #15, #18, #20) | 23 | 136 |
+| #24 (#13, #17, #24) | 23 | 138 |
+| #21 (#14, #16, #21) | 23 | 140 |
+| #23 (#14, #16, #23) | 23 | 140 |
+
+No leaf compiles more examples than #10–#12 because every remaining example
+needs features from two branches, or one no PR adds. Features no open PR
+adds, ranked by catala-examples programs:
+
+1. `scope S under condition c:`: 23 programs, 4 projects (all of
+   `allocations_familiales`; with `Money.max`, all of `us_tax_code`; also
+   `aides_logement`, `impot_revenu`).
+2. External modules (`> Module M external`, functions written outside
+   Catala): 16 programs, 3 projects.
+3. Accepting an output that is never defined (Catala warns): 2 tests.
+
 The per-program tables, with each program's first error, are in
 [survey/](survey/).
