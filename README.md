@@ -33,7 +33,7 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload`, `tests/stdlib/date`, `tests/stdlib/monthyear`, `tests/stdlib/period`, `tests/stdlib/money`, `tests/stdlib/rational` and part of `tests/stdlib/list`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload`, the polymorphism tests of `tests/typing`, `tests/stdlib/date`, `tests/stdlib/monthyear`, `tests/stdlib/period`, `tests/stdlib/money`, `tests/stdlib/rational` and part of `tests/stdlib/list`, ported (some of them) | Passing |
 | `crates/rustala/tests/catala_modules.rs` | Catala's own `tests/modules` programs without external code, and the module tests of `tests/name_resolution`, ported | Passing |
 | `crates/rustala/tests/catala_variable_state.rs` | Catala's own `tests/variable_state` programs, ported | Passing |
 | `crates/rustala/tests/catala_basics.rs` | Catala tests of booleans, literals, input/output kinds, structures, `let`, name resolution (Greek and Cyrillic names), and the programs of some backend and IR tests, ported; their rejected programs (`tests/typing/bad`, `tests/parsing/bad`, `tests/struct/bad` and others) are in `compile_fail/` | Passing |
@@ -46,6 +46,7 @@ construct for construct.
 | `crates/rustala/tests/stdlib.rs` | `Integer`, `Decimal` and `Money` standard library functions beyond Catala's tests | Passing |
 | `crates/rustala/tests/assertions.rs` | Assertions beyond Catala's tests | Passing |
 | `crates/rustala/tests/lists.rs` | Lists beyond Catala's tests | Passing |
+| `crates/rustala/tests/polymorphism.rs` | Polymorphic top-level definitions beyond Catala's tests | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
@@ -66,6 +67,13 @@ construct for construct.
   usable from every scope and from each other (not in a cycle, and without
   scope calls, as in Catala). A scope variable, parameter or `let` of the same
   name hides one
+- Polymorphic top-level definitions: `anything of type t` in the types of a
+  top-level definition's parameters and result, as in
+  `declaration identity content anything of type t depends on x content anything of type t equals x`;
+  each bare `anything` is a type of its own. Values of such a type can be
+  passed around, put in lists and tuples, and returned, but not compared or
+  computed with, as in Catala. Structures, enumerations and scope variables
+  cannot use `anything`
 - Scope calls: sub-scopes declared with `sub scope Callee` (or `output sub scope Callee`),
   given inputs with `definition sub.x ...` (labels, exceptions and conditions work as for
   any variable) and read with `sub.y`; and the expression
@@ -177,6 +185,13 @@ then by content.
 
 A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
 for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
+A polymorphic one is generic: `anything of type t` is a type parameter
+`t: Clone + 'static`, in the order the variables first appear in the
+parameters, then the result (a bare `anything` is named `anything_<n>`).
+Rust must determine every type parameter at each use: a call such as
+`many_vars of 0` in Catala's `tests/typing/good/polymorphism`, whose result
+mentions type variables that nothing ever fixes, is rejected with "type
+annotations needed", though Catala accepts it (see below).
 It generates `struct ScopeIn`, `struct ScopeOut`, `type Scope = ScopeOut` (Catala's
 name for a scope's result) and `fn scope(&ScopeIn) -> Result<ScopeOut, Error>`.
 Scope calls call that function as `self::scope`, so a program that uses them
@@ -289,10 +304,10 @@ alternatives of an or-pattern. Rust's type checker catches type errors
 (`integer * decimal`, `date < duration`), and the error points at the
 operator, but the message names Rust types such as `BigInt`.
 
-Not supported yet: Catala's `--no-fail-on-assert` mode and polymorphic
-functions (`anything of type t`).
+Not supported yet: Catala's `--no-fail-on-assert` mode.
 A value whose type Catala leaves open, such as `Absent` or `[]` that nothing
-else constrains, is rejected because Rust must pick a type for it.
+else constrains, or a polymorphic definition's type variable that nothing
+fixes at a call, is rejected because Rust must pick a type for it.
 
 ## Differences from Catala syntax
 

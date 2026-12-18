@@ -133,7 +133,7 @@ pub fn mangle_import(module: &Ident, items: Vec<Item>) -> Vec<Item> {
 
 fn map_named(ty: &mut Type, f: &dyn Fn(&mut Ident)) {
     match ty {
-        Type::Integer | Type::Decimal | Type::Money | Type::Boolean | Type::Date | Type::Duration => {}
+        Type::Integer | Type::Decimal | Type::Money | Type::Boolean | Type::Date | Type::Duration | Type::Var(_) => {}
         Type::Named(name) => f(name),
         Type::Tuple(types) => types.iter_mut().for_each(|t| map_named(t, f)),
         Type::List(t) | Type::Optional(t) => map_named(t, f),

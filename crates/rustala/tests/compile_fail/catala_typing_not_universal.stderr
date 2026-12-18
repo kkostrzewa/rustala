@@ -1,0 +1,65 @@
+error[E0308]: mismatched types
+  --> tests/compile_fail/catala_typing_not_universal.rs:5:1
+   |
+ 5 | / rustala::rustala! {
+ 6 | |   declaration identity content anything of type t
+ 7 | |     depends on x content anything of type t1
+ 8 | |     equals x
+...  |
+18 | |     equals x
+19 | | }
+   | | ^
+   | | |
+   | |_expected type parameter `t`, found type parameter `t1`
+   |   arguments to this enum variant are incorrect
+   |
+   = note: expected type parameter `t`
+              found type parameter `t1`
+   = note: a type parameter was expected, but a different one was found; you might be missing a type parameter or trait bound
+   = note: for more information, visit https://doc.rust-lang.org/book/ch10-02-traits.html#traits-as-parameters
+help: the type constructed contains `t1` due to the type of the argument passed
+  --> tests/compile_fail/catala_typing_not_universal.rs:5:1
+   |
+ 5 | / rustala::rustala! {
+ 6 | |   declaration identity content anything of type t
+ 7 | |     depends on x content anything of type t1
+ 8 | |     equals x
+...  |
+18 | |     equals x
+19 | | }
+   | |_^ this argument influences the type of `Ok`
+note: tuple variant defined here
+  --> $RUST/core/src/result.rs
+   = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/compile_fail/catala_typing_not_universal.rs:5:1
+   |
+ 5 | / rustala::rustala! {
+ 6 | |   declaration identity content anything of type t
+ 7 | |     depends on x content anything of type t1
+ 8 | |     equals x
+...  |
+18 | |     equals x
+19 | | }
+   | | ^
+   | | |
+   | |_expected `Vec<t>`, found type parameter `t`
+   |   arguments to this enum variant are incorrect
+   |
+   = note:      expected struct `Vec<t>`
+           found type parameter `t`
+help: the type constructed contains `t` due to the type of the argument passed
+  --> tests/compile_fail/catala_typing_not_universal.rs:5:1
+   |
+ 5 | / rustala::rustala! {
+ 6 | |   declaration identity content anything of type t
+ 7 | |     depends on x content anything of type t1
+ 8 | |     equals x
+...  |
+18 | |     equals x
+19 | | }
+   | |_^ this argument influences the type of `Ok`
+note: tuple variant defined here
+  --> $RUST/core/src/result.rs
+   = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)
