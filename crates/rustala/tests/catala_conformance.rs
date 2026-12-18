@@ -5217,6 +5217,48 @@ mod struct_same_name_fields {
     }
 }
 
+/// Not a Catala test: a field qualified by a scope's name, `t.S.f`, which
+/// names `S`'s output structure. catala-examples' aides_logement reads
+/// `traitement_formule.CalculAidePersonnaliséeLogementLocatif.aide_finale_formule_initiale`
+/// after `let traitement_formule equals output of ... with { ... }`.
+mod struct_scope_qualified_fields {
+    use super::*;
+    rustala! {
+      declaration scope Inner:
+        input x content integer
+        internal doubled content integer
+        output y content integer
+        output z content boolean
+
+      declaration scope Outer:
+        sub scope Inner
+        output a content integer
+        output b content boolean
+        output c content integer
+
+      scope Inner:
+        definition doubled equals x * 2
+        definition y equals doubled + 1
+        definition z equals x > 2
+
+      scope Outer:
+        definition sub.x equals 1
+        definition a equals
+          let t equals output of Inner with { -- x: 3 } in
+          t.Inner.y + t.y
+        definition b equals (output of Inner with { -- x: 3 }).Inner.z
+        definition c equals sub.Inner.y
+    }
+
+    #[test]
+    fn scope_qualified() {
+        let out = outer(&OuterIn {}).unwrap();
+        assert_eq!(out.a, 14.into());
+        assert!(out.b);
+        assert_eq!(out.c, 3.into());
+    }
+}
+
 /// tests/struct/good/struct_update.catala_en
 mod struct_update {
     use super::*;
