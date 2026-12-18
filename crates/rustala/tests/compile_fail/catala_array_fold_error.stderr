@@ -1,0 +1,20 @@
+error[E0308]: mismatched types
+  --> tests/compile_fail/catala_array_fold_error.rs:10:82
+   |
+ 3 | / rustala::rustala! {
+ 4 | |   declaration scope A:
+ 5 | |     context list content list of integer
+ 6 | |     context list_high_count content integer
+...  |
+10 | |     definition list_high_count equals number of list of m among list such that m >= $7
+   | |                                                                                  ^ expected `&BigInt`, found `&Money`
+11 | | }
+   | |_- arguments to this function are incorrect
+   |
+   = note: expected reference `&num_bigint::bigint::BigInt`
+              found reference `&Money`
+note: function defined here
+  --> $WORKSPACE/crates/rustala-runtime/src/ops.rs
+   |
+   | pub fn ge<T: Compare>(a: &T, b: &T, site: Site) -> Result<bool, Error> {
+   |        ^^

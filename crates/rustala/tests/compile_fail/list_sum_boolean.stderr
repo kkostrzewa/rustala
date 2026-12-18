@@ -1,0 +1,5 @@
+error: It is impossible to sum values of type boolean together.
+ --> tests/compile_fail/list_sum_boolean.rs:7:25
+  |
+7 |     definition x equals sum boolean of [true; false]
+  |                         ^^^

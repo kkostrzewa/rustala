@@ -65,6 +65,10 @@ fn rust_type(ty: &Type) -> TokenStream {
             let types = types.iter().map(rust_type);
             quote!((#(#types),*))
         }
+        Type::List(t) => {
+            let t = rust_type(t);
+            quote!(::std::vec::Vec<#t>)
+        }
         Type::Function(params, result) => {
             let argument = argument_type(params);
             let result = rust_type(result);
@@ -485,6 +489,7 @@ fn comparable(ty: &Type, types: &Types, seen: &mut Vec<String>) -> bool {
     match ty {
         Type::Function(..) => false,
         Type::Tuple(items) => items.iter().all(|t| comparable(t, types, seen)),
+        Type::List(t) => comparable(t, types, seen),
         Type::Named(name) => {
             let key = name.to_string();
             if seen.contains(&key) {
@@ -890,13 +895,16 @@ fn scope(
     Ok(quote! {
         #[doc = #in_doc]
         #[derive(Clone, Debug, PartialEq)]
+        #[allow(non_camel_case_types)]
         pub struct #in_name { #(#in_fields,)* }
 
         #[doc = #out_doc]
         #[derive(Clone, Debug, PartialEq)]
+        #[allow(non_camel_case_types)]
         pub struct #out_name { #(#out_fields,)* }
 
         #[doc = #alias_doc]
+        #[allow(non_camel_case_types)]
         pub type #scope_name = #out_name;
 
         #out_equal
@@ -1277,14 +1285,20 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let base = expr(base, cx, locals)?;
             quote!((#base).#field)
         }
-        Expr::Let(name, value, body) => {
+        Expr::Let(binder, value, body) => {
             let ty = cx.types.static_type(value, cx.vars, locals);
             let value = expr(value, cx, locals)?;
             let mut inner = locals.to_vec();
-            inner.push(Local { name: name.clone(), ty });
+            inner.extend(binder_locals(binder, ty));
             let body = expr(body, cx, &inner)?;
-            quote!({ let #name = #value; #body })
+            let pattern = binder_pattern(binder);
+            quote!({ let #pattern = #value; #body })
         }
+        Expr::List(items, span) => {
+            let items = items.iter().map(|e| expr(e, cx, locals)).collect::<Result<Vec<_>>>()?;
+            quote_spanned!(*span=> ::std::vec![#(#items),*])
+        }
+        Expr::ListOp(op, span) => list_op(op, *span, cx, locals)?,
         Expr::StructLit(name, fields) => {
             let values = fields.iter().map(|(_, e)| expr(e, cx, locals)).collect::<Result<Vec<_>>>()?;
             let names = fields.iter().map(|(f, _)| f);
@@ -1403,11 +1417,16 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             builtin_call(module, name, args, *span, cx, locals)?
         }
         Expr::Call(function, args, span) => {
+            // Like Catala, a function of several parameters may be given one
+            // tuple of its arguments.
+            let mut arity = args.len();
             if let Some(ty) = cx.types.static_type(function, cx.vars, locals) {
                 let Some((params, _)) = ty.as_function() else {
                     return Err(Error::new(*span, format!("this is not a function: its type is {ty}")));
                 };
-                if params.len() != args.len() {
+                arity = params.len();
+                let one_tuple = args.len() == 1 && params.len() > 1;
+                if params.len() != args.len() && !one_tuple {
                     return Err(Error::new(
                         *span,
                         format!("this function takes {} argument(s) but is given {}", params.len(), args.len()),
@@ -1418,6 +1437,16 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             // A top-level function is called directly.
             if let Expr::Var(name) = function.as_ref() {
                 if cx.global(name, locals).is_some_and(|t| t.ty.as_function().is_some()) {
+                    if args.len() == 1 && arity > 1 {
+                        let tuple = &args[0];
+                        let names: Vec<Ident> = (0..arity).map(|i| format_ident!("arg{i}", span = proc_macro2::Span::mixed_site())).collect();
+                        return Ok(quote_spanned! {*span=>
+                            (match { let (#(#names),*) = #tuple; self::#name(#(#names),*) } {
+                                ::core::result::Result::Ok(value) => value,
+                                ::core::result::Result::Err(e) => return ::core::result::Result::Err(e),
+                            })
+                        });
+                    }
                     return Ok(quote_spanned! {*span=>
                         (match self::#name(#(#args),*) {
                             ::core::result::Result::Ok(value) => value,
@@ -1454,6 +1483,196 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
     })
 }
 
+/// The pattern a binder binds: `x` or `(x, y)`.
+fn binder_pattern(binder: &Binder) -> TokenStream {
+    match binder {
+        Binder::One(name) => quote!(#name),
+        Binder::Tuple(names) => quote!((#(#names),*)),
+    }
+}
+
+/// The locals a binder introduces, given the type of the value it binds.
+pub(crate) fn binder_locals(binder: &Binder, ty: Option<Type>) -> Vec<Local> {
+    match binder {
+        Binder::One(name) => vec![Local { name: name.clone(), ty }],
+        Binder::Tuple(names) => {
+            let types = match ty {
+                Some(Type::Tuple(types)) if types.len() == names.len() => types.into_iter().map(Some).collect(),
+                _ => vec![None; names.len()],
+            };
+            names.iter().zip(types).map(|(name, ty)| Local { name: name.clone(), ty }).collect()
+        }
+    }
+}
+
+/// The list an `among` ranges over: the list itself, or the lists zipped.
+fn among_list(among: &Among, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
+    let rt = rt();
+    let lists = among.lists.iter().map(|e| expr(e, cx, locals)).collect::<Result<Vec<_>>>()?;
+    if lists.len() == 1 {
+        let list = &lists[0];
+        return Ok(quote!(&(#list)));
+    }
+    let zip = match lists.len() {
+        2 => quote!(zip2),
+        3 => quote!(zip3),
+        4 => quote!(zip4),
+        n => return Err(Error::new(among.span, format!("rustala takes at most 4 lists side by side, not {n}"))),
+    };
+    let site = cx.site(among.span);
+    let call = fallible(quote!(#rt::list::#zip(#(&(#lists),)* #site)), among.span);
+    Ok(quote!(&#call))
+}
+
+/// A closure over the elements of `among`, returning `body` in a `Result`.
+fn among_lambda(among: &Among, extra: Option<&Binder>, extra_ty: Option<Type>, body: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
+    among_lambda_with(among, extra, extra_ty, None, cx, locals, |inner| expr(body, cx, inner))
+}
+
+/// Whether a type has parts that cannot be written in Rust: none so far.
+fn has_unknown(_: &Type) -> bool {
+    false
+}
+
+/// `element_hint` is the elements' type when the list's own type is unknown,
+/// as for `[]`.
+fn among_lambda_with(
+    among: &Among,
+    extra: Option<&Binder>,
+    extra_ty: Option<Type>,
+    element_hint: Option<Type>,
+    cx: &Cx,
+    locals: &[Local],
+    body: impl FnOnce(&[Local]) -> Result<TokenStream>,
+) -> Result<TokenStream> {
+    let rt = rt();
+    let mut inner = locals.to_vec();
+    let mut patterns = Vec::new();
+    // Each parameter's type, where it is known, so that Rust need not infer
+    // it from the closure's body (`m.income` on an element of `[]`).
+    let typed = |pattern: TokenStream, ty: &Option<Type>| match ty {
+        Some(ty) if !has_unknown(ty) => {
+            let ty = rust_type(ty);
+            quote!(#pattern: #ty)
+        }
+        _ => pattern,
+    };
+    if let Some(acc) = extra {
+        inner.extend(binder_locals(acc, extra_ty.clone()));
+        patterns.push(typed(binder_pattern(acc), &extra_ty));
+    }
+    let element = cx.types.among_type(among, cx.vars, locals).or(element_hint);
+    inner.extend(binder_locals(&among.binder, element.clone()));
+    patterns.push(typed(binder_pattern(&among.binder), &element));
+    let body = body(&inner)?;
+    Ok(quote!(|#(#patterns),*| -> ::core::result::Result<_, #rt::Error> { ::core::result::Result::Ok(#body) }))
+}
+
+/// Catala's list operations, through `rustala::runtime::list`.
+fn list_op(op: &ListOp, span: proc_macro2::Span, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
+    let rt = rt();
+    let site = cx.site(span);
+    let call = |c: TokenStream| fallible(quote_spanned!(span=> #rt::list::#c), span);
+    Ok(match op {
+        ListOp::Concat(a, b) => {
+            let (a, b) = (expr(a, cx, locals)?, expr(b, cx, locals)?);
+            quote_spanned!(span=> #rt::list::concat(&(#a), &(#b)))
+        }
+        ListOp::Contains(l, x) => {
+            let (l, x) = (expr(l, cx, locals)?, expr(x, cx, locals)?);
+            call(quote!(contains(&(#l), &(#x), #site)))
+        }
+        ListOp::Exists(among, p) => {
+            let (list, p) = (among_list(among, cx, locals)?, among_lambda(among, None, None, p, cx, locals)?);
+            call(quote!(exists(#list, #p)))
+        }
+        ListOp::ForAll(among, p) => {
+            let (list, p) = (among_list(among, cx, locals)?, among_lambda(among, None, None, p, cx, locals)?);
+            call(quote!(for_all(#list, #p)))
+        }
+        ListOp::Filter(among, p) => {
+            let (list, p) = (among_list(among, cx, locals)?, among_lambda(among, None, None, p, cx, locals)?);
+            call(quote!(filter(#list, #p)))
+        }
+        ListOp::Map(among, filter, f) => {
+            let list = among_list(among, cx, locals)?;
+            let f = among_lambda(among, None, None, f, cx, locals)?;
+            match filter {
+                None => call(quote!(map(#list, #f))),
+                Some(p) => {
+                    let p = among_lambda(among, None, None, p, cx, locals)?;
+                    let kept = Ident::new("kept", proc_macro2::Span::mixed_site());
+                    let filtered = call(quote!(filter(#list, #p)));
+                    let mapped = call(quote!(map(&#kept, #f)));
+                    quote!({ let #kept = #filtered; #mapped })
+                }
+            }
+        }
+        ListOp::Fold(among, acc, init, f) => {
+            let list = among_list(among, cx, locals)?;
+            let acc_ty = cx.types.static_type(init, cx.vars, locals);
+            let init = expr(init, cx, locals)?;
+            let f = among_lambda(among, Some(acc), acc_ty, f, cx, locals)?;
+            call(quote!(fold(#list, #init, #f)))
+        }
+        ListOp::Sum(ty, l) => {
+            let zero = match ty {
+                Type::Integer => quote!(#rt::lit::integer("0")),
+                Type::Decimal => quote!(#rt::lit::decimal("0")),
+                Type::Money => quote!(#rt::lit::money_cents("0")),
+                Type::Duration => quote!(#rt::lit::duration("0", "0", "0")),
+                other => return Err(Error::new(span, format!("It is impossible to sum values of type {other} together."))),
+            };
+            let l = expr(l, cx, locals)?;
+            let elem = rust_type(ty);
+            call(quote!(sum::<#elem>(&(#l), #zero, #site)))
+        }
+        ListOp::Count(l) => {
+            let l = expr(l, cx, locals)?;
+            quote_spanned!(span=> #rt::list::count(&(#l)))
+        }
+        ListOp::Extremum { max, list, default } => {
+            let list = expr(list, cx, locals)?;
+            let found = call(quote!(extremum(&(#list), #max, #site)));
+            or_if_empty(found, default.as_ref(), span, cx, locals)?
+        }
+        ListOp::ArgExtremum { max, among, weight, default } => {
+            let list = among_list(among, cx, locals)?;
+            let hint = default.as_ref().and_then(|d| cx.types.static_type(d, cx.vars, locals));
+            let weight = among_lambda_with(among, None, None, hint, cx, locals, |inner| expr(weight, cx, inner))?;
+            let found = call(quote!(arg_extremum(#list, #max, #weight, #site)));
+            or_if_empty(found, default.as_ref(), span, cx, locals)?
+        }
+        ListOp::Sort { among, keys, descending } => {
+            let list = among_list(among, cx, locals)?;
+            let key = match keys {
+                None => quote!(|x| -> ::core::result::Result<_, #rt::Error> { ::core::result::Result::Ok(x) }),
+                Some(keys) if keys.len() == 1 => among_lambda(among, None, None, &keys[0], cx, locals)?,
+                Some(keys) => among_lambda_with(among, None, None, None, cx, locals, |inner| {
+                    let keys = keys.iter().map(|k| expr(k, cx, inner)).collect::<Result<Vec<_>>>()?;
+                    Ok(quote!((#(#keys),*)))
+                })?,
+            };
+            call(quote!(sort(#list, #descending, #key, #site)))
+        }
+    })
+}
+
+/// The value of an extremum: `found` (an `Option`), or the default, or
+/// `Error::ListEmpty`.
+fn or_if_empty(found: TokenStream, default: Option<&Expr>, span: proc_macro2::Span, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
+    let rt = rt();
+    let site = cx.site(span);
+    let none = match default {
+        Some(d) => expr(d, cx, locals)?,
+        None => quote!(return ::core::result::Result::Err(#rt::list::empty(#site))),
+    };
+    Ok(quote!((match #found {
+        ::core::option::Option::Some(value) => value,
+        ::core::option::Option::None => #none,
+    })))
+}
+
 fn optional_str(text: &Option<String>) -> TokenStream {
     match text {
         Some(text) => quote!(::core::option::Option::Some(#text)),
@@ -1479,23 +1698,23 @@ fn assertion_check(assertion: &Assertion, cx: &Cx, locals: &[Local]) -> Result<T
 /// Like Catala, a function of several parameters may be given one tuple.
 fn builtin_call(module: &Ident, name: &Ident, args: &[Expr], span: proc_macro2::Span, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
     let rt = rt();
-    let Some((params, _)) = crate::builtins::signature(&module.to_string(), &name.to_string()) else {
+    let Some((arity, _)) = crate::builtins::signature(&module.to_string(), &name.to_string()) else {
         return Err(Error::new(name.span(), format!("`{module}.{name}` is not a function of Catala's standard library that rustala supports")));
     };
     let path_module = Ident::new(&module.to_string().to_lowercase(), module.span());
     let function = quote_spanned!(name.span()=> #rt::stdlib::#path_module::#name);
     let site = cx.site(span);
-    if args.len() == params.len() {
+    if args.len() == arity {
         let args = args.iter().map(|a| expr(a, cx, locals)).collect::<Result<Vec<_>>>()?;
         return Ok(fallible(quote_spanned!(span=> #function(#(&(#args),)* #site)), span));
     }
-    if args.len() == 1 && params.len() > 1 {
+    if args.len() == 1 && arity > 1 {
         let tuple = expr(&args[0], cx, locals)?;
-        let names: Vec<Ident> = (0..params.len()).map(|i| format_ident!("arg{i}")).collect();
+        let names: Vec<Ident> = (0..arity).map(|i| format_ident!("arg{i}")).collect();
         let call = fallible(quote_spanned!(span=> #function(#(&#names,)* #site)), span);
         return Ok(quote!({ let (#(#names),*) = #tuple; #call }));
     }
-    Err(Error::new(span, format!("`{module}.{name}` takes {} argument(s) but is given {}", params.len(), args.len())))
+    Err(Error::new(span, format!("`{module}.{name}` takes {} argument(s) but is given {}", arity, args.len())))
 }
 
 /// Callers can read only a scope's outputs.

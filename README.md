@@ -33,12 +33,13 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec`, `tests/money`, `tests/date` and `tests/assertions` programs, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload` and part of `tests/stdlib/date`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec`, `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload` and part of `tests/stdlib/date` and `tests/stdlib/list`, ported (some of them) | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
 | `crates/rustala/tests/dates.rs` | Dates and durations beyond Catala's tests | Passing |
 | `crates/rustala/tests/assertions.rs` | Assertions beyond Catala's tests | Passing |
+| `crates/rustala/tests/lists.rs` | Lists beyond Catala's tests | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
@@ -64,6 +65,7 @@ construct for construct.
   any variable) and read with `sub.y`; and the expression
   `output of Callee [with { -- x: e -- y: e }]`
 - Types `integer`, `decimal`, `money`, `boolean`, `date`, `duration`, tuples such as `(money, integer)`,
+  lists such as `list of money`,
   declared structures and enumerations, and a scope's name for the type of its result
 - Assertions: `assertion e` in a scope block, and `assertion e in body` in
   an expression, each optionally preceded by `#[error.message = "..."]`
@@ -74,7 +76,7 @@ construct for construct.
   and `rule x [under condition c consequence] [not] fulfilled`, and
   `date round up` or `date round down` (once per scope)
 - Expressions: `+ - * /`, `= != < <= > >=`, `and or not`, `if then else`,
-  `let x equals e in e`, field access, function calls `f of a, b`, `decimal of e`
+  `let x equals e in e` and `let (x, y) equals e in e`, field access, function calls `f of a, b`, `decimal of e`
   (of an `integer` or `money`), structures `S { -- a: e -- b: e }`, and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`,
   `|2019-01-31|`, `3 year`, `2 month`, `5 day`
 - Dates and durations: `date + duration`, `date - duration`, `date - date`
@@ -87,12 +89,30 @@ construct for construct.
   `Date.first_day_of_year`, `Date.last_day_of_year`, `Date.min`, `Date.max`,
   `Date.add_round_down`, `Date.add_round_up`, `Date.sub_round_down`,
   `Date.sub_round_up`, `Date.is_old_enough_rounding_down` (and `_up`),
-  `Date.is_young_enough_rounding_down` (and `_up`), `Duration.positive`
+  `Date.is_young_enough_rounding_down` (and `_up`), `Duration.positive`,
+  `Integer.sum`, `Decimal.sum`, `Money.sum`, `Duration.sum`, `List.sequence`,
+  `List.reverse`, `List.remove_nth_element`, `List.remove_first_element`,
+  `List.remove_last_element`
+- Lists: `[a; b; c]`, `l1 ++ l2`, `l contains e`, `number of l`,
+  `exists x among l such that p`, `for all x among l we have p`,
+  `map each x among l [such that p] to e`, `list of x among l such that p`,
+  `combine all x among l in acc initially e with e`, `sum integer of l` (and
+  `decimal`, `money`, `duration`), `maximum of l [or if list empty then d]`
+  (and `minimum`), `content of x among l such that e is maximum [or if list
+  empty then d]` (and `minimum`), `sort l in increasing order` (or
+  `decreasing`) and `sort all x among l in increasing order of e [and then
+  e]`; `(x, y) among l` binds the parts of each element, and
+  `(x, y) among (l1, l2)` takes the lists side by side (up to four)
 - `money * integer`, `money / integer` and `money / decimal` (rounded to the cent)
 - Enumerations: constructors `Case`, `Enum.Case`, `Case content e`;
   `match e with pattern -- Case content x : ... -- A or B : ... -- anything : ...`;
   `e with pattern Case content x and <condition on x>`, also with `(A or B)`;
   `impossible`; tuples `(a, b)` and `t.1`
+
+A `list of T` is a `Vec<T>`. `maximum`, `minimum` and `content of ... is
+maximum` of an empty list without `or if list empty` return
+`Error::ListEmpty`; lists of different lengths taken side by side return
+`Error::NotSameLength`.
 
 A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
 for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
@@ -158,7 +178,13 @@ These follow Catala and are checked against Catala's own tests
   `Error::UncomparableDurations`; `1 year = 12 month` is true. Dividing
   durations with months or years is `Error::DurationsNotInDays`.
   `Date.of_year_month_day` of a day that does not exist is `Error::InvalidDate`.
-- `=` on structures, enumerations and tuples compares their contents with
+- List operations follow Catala's definitions: `exists` and `for all` stop
+  at the first element that decides them (so a later element's error is not
+  raised), `map`, `list of` and `combine` evaluate every element in order,
+  `sort` is stable, and among equal maxima (or minima) `maximum` and
+  `content of ... is maximum` return the last. A function of several
+  parameters may be given one tuple, as in `f of (x, y)`.
+- `=` on structures, enumerations, tuples and lists compares their contents with
   these rules. `<` and the other orderings work on numbers, money, dates,
   durations and tuples of them.
 
@@ -197,12 +223,14 @@ alternatives of an or-pattern. Rust's type checker catches type errors
 (`integer * decimal`, `date < duration`), and the error points at the
 operator, but the message names Rust types such as `BigInt`.
 
-Not supported yet: Catala's `--no-fail-on-assert` mode, lists, `optional`
-(`Present`/`Absent`), `integer of` and the other conversions besides
-`decimal of`, the standard library's
+Not supported yet: Catala's `--no-fail-on-assert` mode, `optional`
+(`Present`/`Absent`) and so `content of x among l such that p` and
+`List.nth_element` (and `first_element`, `last_element`), `integer of` and
+the other conversions besides `decimal of`, the standard library's
 `Date.Month` and `Date.Day_of_week` enumerations and the functions that use
-them or lists (`Date.day_of_week`, `Duration.sum`), its other modules
-(`MonthYear`, `Period`, ...), and `<` on structures and enumerations.
+them (`Date.day_of_week`), its other modules (`MonthYear`, `Period`, ...)
+and other functions of `Integer`, `Decimal` and `Money`, polymorphic
+functions (`anything of type t`), and `<` on structures and enumerations.
 
 ## Differences from Catala syntax
 
