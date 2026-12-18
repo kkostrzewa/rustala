@@ -36,6 +36,7 @@ construct for construct.
 | `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload`, `tests/stdlib/date` and part of `tests/stdlib/list`, ported (some of them) | Passing |
 | `crates/rustala/tests/catala_modules.rs` | Catala's own `tests/modules` programs without external code, and the module tests of `tests/name_resolution`, ported | Passing |
 | `crates/rustala/tests/catala_variable_state.rs` | Catala's own `tests/variable_state` programs, ported | Passing |
+| `crates/rustala/tests/catala_basics.rs` | Catala tests of booleans, literals, input/output kinds, structures, `let`, name resolution (Greek and Cyrillic names), and the programs of some backend and IR tests, ported; their rejected programs (`tests/typing/bad`, `tests/parsing/bad`, `tests/struct/bad` and others) are in `compile_fail/` | Passing |
 | `crates/rustala/tests/variable_states.rs` | Variable states beyond Catala's tests | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
@@ -80,7 +81,9 @@ construct for construct.
   blocks); a top-level definition can be exported as a signature alone,
   `declaration x content t`, with its `equals` outside the metadata. `> Module Name external` declares only signatures, and the
   functions are written by hand in Rust next to the block:
-  `pub fn f(a: A, b: B) -> Result<R, rustala::Error>`
+  `pub fn f(a: A, b: B) -> Result<R, rustala::Error>`, and an abstract type
+  `declaration type Name: external` is a Rust type written by hand
+  (with `Clone`, `Debug`, `PartialEq` and rustala's `Equal` and `Compare`)
 - Variable states: a scope variable declared with `state a state b ...` after
   its type, each state defined with `definition x state a ...` (or `rule x
   state a ...`). In a definition of a later state, `x` is the previous state;

@@ -279,6 +279,12 @@ fn parse_items(input: ParseStream, public: &mut Vec<String>) -> Result<Vec<Item>
             kw(input, "declaration")?;
             if peek_kw(input, "structure") {
                 items.push(Item::Structure(parse_structure(input, docs)?));
+            } else if peek_kw(input, "type") {
+                kw(input, "type")?;
+                let name = name(input, "a type name")?;
+                input.parse::<Token![:]>()?;
+                kw(input, "external")?;
+                items.push(Item::Structure(StructDecl { docs, name, fields: Vec::new(), external: true }));
             } else if peek_kw(input, "enumeration") {
                 items.push(Item::Enumeration(parse_enumeration(input, docs)?));
             } else if peek_kw(input, "scope") {
@@ -415,7 +421,7 @@ fn parse_structure(input: ParseStream, docs: Vec<String>) -> Result<StructDecl> 
         kw(input, "content")?;
         fields.push((field, parse_content(input)?));
     }
-    Ok(StructDecl { docs, name, fields })
+    Ok(StructDecl { docs, name, fields, external: false })
 }
 
 fn parse_enumeration(input: ParseStream, docs: Vec<String>) -> Result<EnumDecl> {
