@@ -1,0 +1,5 @@
+error: x is a local variable, it has no states.
+ --> tests/compile_fail/state_of_local_variable.rs:7:51
+  |
+7 |     definition y equals let x equals 1 in x state bar
+  |                                                   ^^^
