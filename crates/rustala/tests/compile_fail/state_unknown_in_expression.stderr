@@ -1,0 +1,11 @@
+error: Reference to unknown variable state. The states of foo are "bar", "baz".
+  --> tests/compile_fail/state_unknown_in_expression.rs:12:35
+   |
+12 |     definition x equals foo state basz
+   |                                   ^^^^
+
+error: Variable defined here
+ --> tests/compile_fail/state_unknown_in_expression.rs:4:14
+  |
+4 |     internal foo content integer
+  |              ^^^

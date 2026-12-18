@@ -109,6 +109,7 @@ pub fn struct_decls() -> Vec<StructDecl> {
             docs: Vec::new(),
             name: Ident::new(&internal_name(module, name), Span::call_site()),
             fields: fields.iter().map(|(f, t)| (Ident::new(f, Span::call_site()), t.to_type())).collect(),
+            external: false,
         })
         .collect()
 }

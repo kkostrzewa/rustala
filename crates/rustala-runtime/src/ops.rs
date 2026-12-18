@@ -323,13 +323,8 @@ macro_rules! total_order {
     };
 }
 
-total_order!(BigInt, Decimal, Money, Date);
-
-impl Equal for bool {
-    fn equal(&self, other: &Self, _: Site) -> Result<bool, Error> {
-        Ok(self == other)
-    }
-}
+// `false < true`, as in Catala.
+total_order!(BigInt, Decimal, Money, Date, bool);
 
 impl Compare for Duration {
     fn compare(&self, other: &Self, site: Site) -> Result<Ordering, Error> {

@@ -1,0 +1,5 @@
+error: Variable x does not define states.
+ --> tests/compile_fail/state_definition_of_stateless_variable.rs:7:24
+  |
+7 |     definition x state bar equals 1
+  |                        ^^^

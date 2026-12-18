@@ -1,0 +1,11 @@
+error: the type `S` is declared twice
+ --> tests/compile_fail/catala_struct_bug_107.rs:8:25
+  |
+8 |   declaration structure S:
+  |                         ^
+
+error: first seen here
+ --> tests/compile_fail/catala_struct_bug_107.rs:4:25
+  |
+4 |   declaration structure S:
+  |                         ^
