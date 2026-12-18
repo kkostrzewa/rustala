@@ -45,9 +45,13 @@ and the standard library's French names `Période`, `début` and `fin`, and
 `nom_mois` and `année` of `MoisAnnée`, translate when written without their
 module (PR 46). The transpiler now emits `#[json = "..."] T` values instead
 of commenting them out, and `rustala!` accepts a constructor qualified by
-its module only (`Mod_def.Yes`), and keeps `#[implicit_position_argument]`
-instead of commenting it out. catala-examples gives 58 of 59, with
-124 of 124 test scopes passing, and Catala's tests 176 of 178, with 195 of
+its module only (`Mod_def.Yes`) (PR 47). The transpiler also keeps
+`#[implicit_position_argument]` (PR 48). Types a program declares in
+`metadata { ... }`, and those in a used module's interface, now hide the
+standard library's eponymous types (`Period`), as top-level declarations
+already did, so `us_tax_code/tests/test_section_121`
+compiles and its 6 test scopes pass. catala-examples gives 59 of 59, with
+130 of 130 test scopes passing, and Catala's tests 176 of 178, with 195 of
 195. `attributes/good/implicit_pos` has no assertions, so its pass checks
 only that it runs: its `code_location` values name the generated `.rs`
 file and positions in it, not in the `.catala_en` file (see
@@ -57,7 +61,6 @@ error, so a fix may uncover more behind it.
 
 | Programs | Cause | Programs failing |
 |---|---|---|
-| 1 | A module's own `Period` does not shadow the standard library's | `us_tax_code/tests/test_section_121` |
 | 1 | `let` polymorphism: mismatched types | `typing/good/poly_letin` |
 | 1 | A type variable nothing determines (fixed by the experimental PR 41) | `array/good/sort2` |
 

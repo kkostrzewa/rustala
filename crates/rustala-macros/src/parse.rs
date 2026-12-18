@@ -218,7 +218,8 @@ impl Parse for Program {
             // Tokens that went through `macro_rules!` may have lost the
             // spacing that tells `--` from `- -`; interfaces have no `- -`.
             MODULES.with(|m| m.borrow_mut().in_interface = true);
-            let parsed = syn::parse::Parser::parse2(
+            // `Period` there is the module's own if it declares one.
+            let parsed = crate::builtins::with_declared_types(group.stream(), || syn::parse::Parser::parse2(
                 |input: ParseStream| -> Result<Interface> {
                     let usings = parse_usings(input)?;
                     // `> Private a b c`: names declared but not exported.
@@ -235,7 +236,7 @@ impl Parse for Program {
                     Ok((usings, private, parse_items(input, &mut Vec::new())?))
                 },
                 group.stream(),
-            );
+            ));
             MODULES.with(|m| m.borrow_mut().in_interface = false);
             let (usings, private, items) = parsed?;
             MODULES.with(|m| {
@@ -1671,4 +1672,41 @@ fn parse_money(input: ParseStream) -> Result<Expr> {
     let cents = format!("{whole}{frac:0<2}");
     let cents = cents.trim_start_matches('0');
     Ok(Expr::Money(if cents.is_empty() { "0".into() } else { cents.into() }, span))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ast::{Item, Program, Type};
+
+    /// The type of the first variable of the scope `scope` that the first
+    /// imported module declares.
+    fn imported_var_type(program: &Program, scope: &str) -> Type {
+        program.imports[0]
+            .items
+            .iter()
+            .find_map(|item| match item {
+                Item::ScopeDecl(d) if d.name == scope => Some(d.vars[0].ty.clone()),
+                _ => None,
+            })
+            .expect("the scope is imported")
+    }
+
+    #[test]
+    fn interface_period_is_the_modules_own() {
+        // A module that declares `Period`, as `Us_tax_code` does: in its
+        // interface, `Period` is that structure, not the standard library's.
+        let tokens: proc_macro2::TokenStream = "@interface Own { \
+            declaration structure Period: data start content date \
+            declaration scope L: output p content Period } \
+            declaration scope S: output x content integer \
+            scope S: definition x equals 1"
+            .parse()
+            .unwrap();
+        crate::builtins::record_declared_types(tokens.clone());
+        let program: Program = syn::parse2(tokens).unwrap();
+        match imported_var_type(&program, "Own__L") {
+            Type::Named(name) => assert_eq!(name, "Own__Period"),
+            other => panic!("expected a named type, got {other}"),
+        }
+    }
 }
