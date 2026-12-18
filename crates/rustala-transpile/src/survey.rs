@@ -48,9 +48,27 @@ pub struct Entry {
     pub tests: usize,
     /// After running them: how many failed, and the output.
     pub run: Option<(usize, String)>,
+    /// Catala itself rejects this program before running it (see
+    /// [`catala_rejects`]), so a compile error agrees with Catala.
+    pub catala_rejects: bool,
 }
 
 impl Entry {
+    /// A compile error where Catala compiles the program.
+    pub fn fails(&self) -> bool {
+        matches!(self.status, Status::CompileError { .. }) && !self.catala_rejects
+    }
+
+    /// A compile error where Catala also rejects the program.
+    pub fn rejected_as_by_catala(&self) -> bool {
+        matches!(self.status, Status::CompileError { .. }) && self.catala_rejects
+    }
+
+    /// Compiles, where Catala should, or doesn't reject it.
+    pub fn compiles(&self) -> bool {
+        matches!(self.status, Status::Ok) && !self.catala_rejects
+    }
+
     /// Features this program uses that the tested `rustala` lacks.
     fn blockers(&self, supported: &BTreeSet<String>) -> BTreeSet<String> {
         self.usage
@@ -60,6 +78,36 @@ impl Entry {
             .cloned()
             .collect()
     }
+}
+
+/// Whether a `catala-test-cli` block of a Catala file expects Catala to
+/// reject the program before running it: a non-zero `#return code` after a
+/// command other than `interpret` or `test-scope`, which run the program and
+/// can fail at run time instead (`modules/good/test_case_bool`).
+pub fn catala_rejects(text: &str) -> bool {
+    let mut in_block = false;
+    let mut static_command = false;
+    for line in text.lines() {
+        let line = line.trim();
+        if !in_block {
+            in_block = line == "```catala-test-cli";
+            continue;
+        }
+        if line == "```" {
+            in_block = false;
+        } else if let Some(cmd) = line.strip_prefix("$ catala ") {
+            let sub = cmd.split_whitespace().next().unwrap_or("");
+            static_command = !sub.eq_ignore_ascii_case("interpret") && sub != "test-scope";
+        } else if let Some(code) = line
+            .strip_prefix("#return code ")
+            .and_then(|r| r.strip_suffix('#'))
+        {
+            if static_command && code.trim() != "0" {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn catala_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -132,6 +180,7 @@ pub fn run(opts: &Options) -> std::io::Result<Vec<Entry>> {
                 status: Status::TranspileError(e.to_string()),
                 tests: 0,
                 run: None,
+                catala_rejects: false,
             });
             continue;
         }
@@ -160,6 +209,7 @@ pub fn run(opts: &Options) -> std::io::Result<Vec<Entry>> {
                     status: Status::TranspileError(e.to_string()),
                     tests: 0,
                     run: None,
+                    catala_rejects: false,
                 });
                 continue;
             }
@@ -203,6 +253,7 @@ pub fn run(opts: &Options) -> std::io::Result<Vec<Entry>> {
             status: Status::Ok,
             tests: tests.len(),
             run: None,
+            catala_rejects: std::fs::read_to_string(path).is_ok_and(|t| catala_rejects(&t)),
         });
     }
     let rustala = std::fs::canonicalize(&opts.rustala)?;
@@ -334,21 +385,30 @@ fn greedy_order(failing: &[BTreeSet<String>]) -> Vec<(String, usize, usize)> {
 
 fn report(entries: &[Entry], opts: &Options) -> String {
     let mut r = String::new();
-    let ok = entries
-        .iter()
-        .filter(|e| matches!(e.status, Status::Ok))
-        .count();
+    let ok = entries.iter().filter(|e| e.compiles()).count();
     let te = entries
         .iter()
         .filter(|e| matches!(e.status, Status::TranspileError(_)))
         .count();
-    let ce = entries.len() - ok - te;
+    let ce = entries.iter().filter(|e| e.fails()).count();
+    let rejected = entries.iter().filter(|e| e.rejected_as_by_catala()).count();
+    let accepted = entries
+        .iter()
+        .filter(|e| e.catala_rejects && matches!(e.status, Status::Ok))
+        .count();
     let _ = writeln!(r, "# {}\n", opts.title);
     let _ = writeln!(
         r,
         "{} programs: {ok} compile, {ce} fail to compile, {te} fail to transpile.\n",
-        entries.len()
+        entries.len() - rejected - accepted
     );
+    if rejected + accepted > 0 {
+        let _ = writeln!(
+            r,
+            "Catala rejects {} more (its `catala-test-cli` output expects an error before the program runs): {rejected} fail to compile here too, and {accepted} compile. Whether rustala's error is the same as Catala's is not checked: compare the first error below with the program's expected output.\n",
+            rejected + accepted
+        );
+    }
     let ran: Vec<&Entry> = entries.iter().filter(|e| e.run.is_some()).collect();
     if !ran.is_empty() {
         let scopes: usize = ran.iter().map(|e| e.tests).sum();
@@ -375,13 +435,10 @@ fn report(entries: &[Entry], opts: &Options) -> String {
     // Ranking.
     let failing: Vec<BTreeSet<String>> = entries
         .iter()
-        .filter(|e| matches!(e.status, Status::CompileError { .. }))
+        .filter(|e| e.fails())
         .map(|e| e.blockers(&opts.supported))
         .collect();
-    let failing_entries: Vec<&Entry> = entries
-        .iter()
-        .filter(|e| matches!(e.status, Status::CompileError { .. }))
-        .collect();
+    let failing_entries: Vec<&Entry> = entries.iter().filter(|e| e.fails()).collect();
     let project = |e: &Entry| {
         e.path
             .components()
@@ -433,10 +490,7 @@ fn report(entries: &[Entry], opts: &Options) -> String {
     }
     let unexplained: Vec<&Entry> = entries
         .iter()
-        .filter(|e| {
-            matches!(e.status, Status::CompileError { .. })
-                && e.blockers(&opts.supported).is_empty()
-        })
+        .filter(|e| e.fails() && e.blockers(&opts.supported).is_empty())
         .collect();
     let _ = writeln!(
         r,
@@ -453,6 +507,9 @@ fn report(entries: &[Entry], opts: &Options) -> String {
             .map(|b| format!("`{b}`"))
             .collect();
         let (result, err) = match &e.status {
+            Status::Ok if e.catala_rejects => {
+                ("compiles, but Catala rejects it".to_string(), String::new())
+            }
             Status::Ok => ("compiles".to_string(), String::new()),
             Status::TranspileError(m) => ("transpile error".to_string(), m.clone()),
             Status::CompileError {
@@ -460,7 +517,11 @@ fn report(entries: &[Entry], opts: &Options) -> String {
                 line,
                 source,
             } => (
-                "compile error".to_string(),
+                if e.catala_rejects {
+                    "compile error, as in Catala".to_string()
+                } else {
+                    "compile error".to_string()
+                },
                 format!(
                     "line {}: {} — `{}`",
                     line.unwrap_or(0),
@@ -498,4 +559,112 @@ fn report(entries: &[Entry], opts: &Options) -> String {
         );
     }
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// From Catala's tests/typing/good/poly_letin.catala_en: Catala types
+    /// `let` without generalising it, so it rejects the program.
+    const POLY_LETIN: &str = "```catala
+declaration identity content anything of type a
+  depends on x content anything of type a
+  equals x
+
+declaration foo content money
+  equals
+  let y equals identity of 12 in
+  y
+```
+
+```catala-test-cli
+$ catala lcalc
+┌─[ERROR]─
+│  Incompatible types:
+│    got      integer,
+│    expected money
+└─
+#return code 123#
+```
+";
+
+    #[test]
+    fn catala_rejects_reads_expected_output() {
+        assert!(catala_rejects(POLY_LETIN));
+        // An error at run time (modules/good/test_case_bool): the program
+        // compiles.
+        assert!(!catala_rejects(
+            "```catala-test-cli\n$ catala interpret -s A_test\n┌─[ERROR]─\n#return code 123#\n```\n"
+        ));
+        assert!(!catala_rejects(
+            "```catala-test-cli\n$ catala test-scope A\n#return code 123#\n```\n"
+        ));
+        assert!(!catala_rejects(
+            "```catala-test-cli\n$ catala typecheck\n#return code 0#\n```\n"
+        ));
+        // Outside a `catala-test-cli` block.
+        assert!(!catala_rejects("$ catala lcalc\n#return code 123#\n"));
+    }
+
+    fn entry(status: Status, catala_rejects: bool) -> Entry {
+        Entry {
+            slug: "s".into(),
+            path: "typing/good/poly_letin.catala_en".into(),
+            files: 1,
+            lines: 1,
+            usage: Usage::default(),
+            status,
+            tests: 0,
+            run: None,
+            catala_rejects,
+        }
+    }
+
+    fn options() -> Options {
+        Options {
+            inputs: Vec::new(),
+            out: PathBuf::new(),
+            rustala: PathBuf::new(),
+            supported: BTreeSet::new(),
+            title: "t".into(),
+            modules: false,
+            externals: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn report_counts_programs_catala_rejects_apart() {
+        let error = || Status::CompileError {
+            message: "mismatched types".into(),
+            line: Some(9),
+            source: "rustala! {".into(),
+        };
+        let r = report(&[entry(error(), true)], &options());
+        assert!(
+            r.contains("0 programs: 0 compile, 0 fail to compile"),
+            "{r}"
+        );
+        assert!(r.contains("Catala rejects 1 more"), "{r}");
+        assert!(
+            r.contains("1 fail to compile here too, and 0 compile"),
+            "{r}"
+        );
+        assert!(r.contains("| compile error, as in Catala |"), "{r}");
+        assert!(r.contains("\n0 failing programs use none"), "{r}");
+
+        let r = report(&[entry(Status::Ok, true)], &options());
+        assert!(
+            r.contains("0 fail to compile here too, and 1 compile"),
+            "{r}"
+        );
+        assert!(r.contains("| compiles, but Catala rejects it |"), "{r}");
+
+        let r = report(&[entry(error(), false)], &options());
+        assert!(
+            r.contains("1 programs: 0 compile, 1 fail to compile"),
+            "{r}"
+        );
+        assert!(!r.contains("Catala rejects"), "{r}");
+    }
 }

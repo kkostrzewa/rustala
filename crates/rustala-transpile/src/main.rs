@@ -66,13 +66,17 @@ fn main() -> ExitCode {
         }
         return match survey::run(&opts) {
             Ok(entries) => {
-                let ok = entries
-                    .iter()
-                    .filter(|e| matches!(e.status, survey::Status::Ok))
-                    .count();
+                let ok = entries.iter().filter(|e| e.compiles()).count();
+                let rejects = entries.iter().filter(|e| e.catala_rejects).count();
+                let rejected = entries.iter().filter(|e| e.rejected_as_by_catala()).count();
+                let also = if rejects > 0 {
+                    format!(" ({rejected}/{rejects} that Catala rejects fail to compile)")
+                } else {
+                    String::new()
+                };
                 println!(
-                    "{ok}/{} programs compile; report in {}",
-                    entries.len(),
+                    "{ok}/{} programs compile{also}; report in {}",
+                    entries.len() - rejects,
                     opts.out.join("report.md").display()
                 );
                 ExitCode::SUCCESS
