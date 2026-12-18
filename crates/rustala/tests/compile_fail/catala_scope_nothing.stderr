@@ -1,5 +1,0 @@
-error: `bar` is declared in scope `Foo2` but never defined, so computing the scope would always fail
- --> tests/compile_fail/catala_scope_nothing.rs:5:12
-  |
-5 |     output bar content integer
-  |            ^^^

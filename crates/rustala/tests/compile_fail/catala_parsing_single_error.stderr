@@ -1,5 +1,0 @@
-error: expected `content`
- --> tests/compile_fail/catala_parsing_single_error.rs:5:14
-  |
-5 |     output i contents decimal
-  |              ^^^^^^^^
