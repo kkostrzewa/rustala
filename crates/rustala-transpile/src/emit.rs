@@ -179,6 +179,13 @@ enum Out {
 }
 
 /// Rewrites the tokens of one code block.
+/// Whether an attribute is `json = "..."`, a JSON value.
+fn is_json_value(attr: &str) -> bool {
+    attr.trim()
+        .strip_prefix("json")
+        .is_some_and(|rest| rest.trim_start().starts_with('='))
+}
+
 /// The fields of the standard library's structures in French.
 const FR_STDLIB_FIELDS: &[&str] = &["début", "fin", "nom_mois", "année"];
 
@@ -258,6 +265,9 @@ fn code(
                 i += 1;
                 continue;
             }
+            // `#[json = "..."] T`: a value written in JSON, which `rustala!`
+            // reads the same way. Catala's string escapes are Rust's.
+            Tok::Attr(a) if is_json_value(a) => format!("#[{}]", a.trim()),
             Tok::Attr(a) => {
                 if a.trim() == "test" {
                     sig.push("#[test]".into());
@@ -781,6 +791,17 @@ declaration y content integer equals Ext.f of 1
             out.contains("definition d_âge equals Date.get_year of |2024-01-01|"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn json_value() {
+        // `#[json = ...] T` is a value; other attributes stay comments.
+        let out = transpile(
+            "```catala\n#[test]\ndeclaration scope A:\n  output x content integer\n\nscope A:\n  definition x equals #[json = \"\\\"2\\\"\"]integer\n```\n",
+            "catala_en",
+        );
+        assert!(out.contains(r#"definition x equals #[json = "\"2\""]integer"#), "{out}");
+        assert!(out.contains("/* #[test] */"), "{out}");
     }
 
     #[test]

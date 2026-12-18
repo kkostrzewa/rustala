@@ -26,7 +26,6 @@ happens.
 | A value whose type nothing determines, such as `[]` passed to a polymorphic sort key | Rust must choose a concrete type for every value, and Catala doesn't need to | [#13](https://github.com/kkostrzewa/rustala/pull/13) *(open)*: `array/good/sort2` `o4` is adapted. An `Absent` that is only tested (`Absent with pattern Absent`) or bound by an unused `let` now compiles, as `optional of` the unit type ([#40](https://github.com/kkostrzewa/rustala/pull/40) *(open)*) |
 | A polymorphic call whose result has a type variable nothing determines, in a part of the result that is read (`number of (f of x).1`) | Same reason. Variables that only *unread* parts mention are set to `()` | [#17](https://github.com/kkostrzewa/rustala/pull/17), [#24](https://github.com/kkostrzewa/rustala/pull/24) *(open)*: `compile_fail/poly_undetermined_read.rs` |
 | `stdlib/multilang.catala_fr`: a module of its own named `MonthYear`, used together with the standard library's `MoisAnnée` | `rustala_fr!` translates `MoisAnnée` to `MonthYear`, so the two names collide | [#37](https://github.com/kkostrzewa/rustala/pull/37) *(open)*: not ported, noted in the README |
-| A constructor qualified by its module only (`Mod_def.Yes`, for a case of `Mod_def.Mod_def`) | Rustala's modules resolve `Module.Enum.Case` but not `Module.Case` | [#38](https://github.com/kkostrzewa/rustala/pull/38) *(open)*: `modules/good/text_use` is ported with `Mod_def.Mod_def.Yes` |
 | A scope `Assert` together with a top-level definition `assert` | Both become the Rust function `assert` | `name_resolution/good/conflicts`, noted in [#25](https://github.com/kkostrzewa/rustala/pull/25) |
 
 ## Programs Rustala accepts and Catala rejects
@@ -177,7 +176,9 @@ such as unknown or duplicate constructors and missing match cases (in
   `> Using`, then those of modules loaded only because a used module uses
   them, then the standard library's. A case name shared by two modules of
   the same rank, and by none of the program's own enumerations, is
-  ambiguous ([#34](https://github.com/kkostrzewa/rustala/pull/34)). Like
+  ambiguous ([#34](https://github.com/kkostrzewa/rustala/pull/34)). A
+  constructor qualified by its module only, `Mod.Case`, is looked up among
+  that module's own enumerations. Like
   Catala, `rustala!` does not use the type a constructor is expected to
   have to choose its enumeration.
 - **Scope conditions** (`scope S under condition c:`) follow Catala's

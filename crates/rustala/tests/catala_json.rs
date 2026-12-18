@@ -565,8 +565,7 @@ mod text_dict {
     }
 }
 
-/// tests/modules/good/text_dict_use.catala_en, with `Mod_def.Mod_def.Yes`
-/// for Catala's module-qualified constructor `Mod_def.Yes`.
+/// tests/modules/good/text_dict_use.catala_en
 mod text_dict_use {
     use rustala::rustala;
     rustala! {
@@ -586,13 +585,13 @@ mod text_dict_use {
 
       scope S:
         definition dict equals dict_of_list of [
-          (#[json="\"1\""]Text, Mod_def.Mod_def.Yes);
-          (#[json="\"2\""]Text, Mod_def.Mod_def.No);
-          (#[json="\"3\""]Text, Mod_def.Mod_def.Maybe);
-          (#[json="\"4\""]Text, Mod_def.Mod_def.Maybe);
-          (#[json="\"5\""]Text, Mod_def.Mod_def.Maybe);
-          (#[json="\"6\""]Text, Mod_def.Mod_def.Maybe);
-          (#[json="\"12\""]Text, Mod_def.Mod_def.Maybe)
+          (#[json="\"1\""]Text, Mod_def.Yes);
+          (#[json="\"2\""]Text, Mod_def.No);
+          (#[json="\"3\""]Text, Mod_def.Maybe);
+          (#[json="\"4\""]Text, Mod_def.Maybe);
+          (#[json="\"5\""]Text, Mod_def.Maybe);
+          (#[json="\"6\""]Text, Mod_def.Maybe);
+          (#[json="\"12\""]Text, Mod_def.Maybe)
         ]
 
         definition o equals ((Dict.find of dict, #[json="\"3\""]Text), (Dict.find of dict, #[json="\"7\""]Text), (Dict.find of dict, #[json="\"1\""]Text))

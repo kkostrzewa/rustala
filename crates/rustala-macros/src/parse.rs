@@ -529,12 +529,16 @@ fn constructor_name(input: ParseStream) -> Result<Ident> {
     Ident::parse_any(input)
 }
 
-/// `Case`, `Enum.Case` or `Module.Enum.Case`.
+/// `Case`, `Enum.Case`, `Module.Enum.Case` or `Module.Case`.
 fn parse_constructor(input: ParseStream) -> Result<Constructor> {
     if let Some(module) = module_prefix(input)? {
-        let enumeration = crate::modules::mangle_public(&module, &constructor_name(input)?)?;
+        let first = constructor_name(input)?;
+        if !input.peek(Token![.]) {
+            return Ok(Constructor { enumeration: None, module: Some(module), case: first });
+        }
+        let enumeration = crate::modules::mangle_public(&module, &first)?;
         input.parse::<Token![.]>()?;
-        return Ok(Constructor { enumeration: Some(enumeration), case: constructor_name(input)? });
+        return Ok(Constructor { enumeration: Some(enumeration), module: None, case: constructor_name(input)? });
     }
     let first = constructor_name(input)?;
     if crate::builtins::is_module(&first.to_string()) && input.peek(Token![.]) {
@@ -552,7 +556,7 @@ fn parse_constructor(input: ParseStream) -> Result<Constructor> {
                 ));
             };
             let internal = Ident::new(&internal.to_string(), enumeration.span());
-            return Ok(Constructor { enumeration: Some(internal), case });
+            return Ok(Constructor { enumeration: Some(internal), module: None, case });
         }
     }
     if input.peek(Token![.]) {
@@ -561,10 +565,10 @@ fn parse_constructor(input: ParseStream) -> Result<Constructor> {
         if peek_uident(&fork) {
             input.parse::<Token![.]>()?;
             let case = constructor_name(input)?;
-            return Ok(Constructor { enumeration: Some(first), case });
+            return Ok(Constructor { enumeration: Some(first), module: None, case });
         }
     }
-    Ok(Constructor { enumeration: None, case: first })
+    Ok(Constructor { enumeration: None, module: None, case: first })
 }
 
 /// `Case`, `Case content x` or `Case content (x, y)`.
