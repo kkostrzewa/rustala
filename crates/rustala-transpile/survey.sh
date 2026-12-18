@@ -7,6 +7,7 @@
 #   RUSTALA=/path/to/crates/rustala SUPPORTED=assertion,list-type \
 #     crates/rustala-transpile/survey.sh              # against another checkout
 #   MODULES=1 RUSTALA=... crates/rustala-transpile/survey.sh   # emit Rustala modules
+#   MODULES=1 EXTERNALS=1 crates/rustala-transpile/survey.sh   # and hand-written externals
 #
 # SUPPORTED lists the features (ids from src/features.rs, or stdlib names
 # such as Decimal.sum) that the rustala under test has, so they are not
@@ -20,6 +21,14 @@ EXAMPLES=39006e6364b0cfa7f8754e57415e809deec621eb
 RUSTALA=${RUSTALA:-$ROOT/crates/rustala}
 SUPPORTED=${SUPPORTED:-}
 # MODULES=1 keeps Catala modules as Rustala modules (needs PRs 23 and 26).
+# EXTERNALS=1 (with MODULES=1) also implements Catala's external modules with
+# the hand-written Rust in externals/examples and externals/tests.
+EXT_EXAMPLES= EXT_TESTS=
+if [ -n "${EXTERNALS:-}" ]; then
+  [ -n "${MODULES:-}" ] || { echo "EXTERNALS=1 needs MODULES=1" >&2; exit 2; }
+  EXT_EXAMPLES="--externals $ROOT/crates/rustala-transpile/externals/examples"
+  EXT_TESTS="--externals $ROOT/crates/rustala-transpile/externals/tests"
+fi
 MODULES=${MODULES:+--modules}
 
 fetch() { # repo commit dir
@@ -43,7 +52,7 @@ done
 
 cargo build -q --manifest-path "$ROOT/Cargo.toml" -p rustala-transpile
 BIN=$ROOT/target/debug/catala2rustala
-"$BIN" survey $MODULES --out "$OUT/examples" --rustala "$RUSTALA" --supported "$SUPPORTED" \
+"$BIN" survey $MODULES $EXT_EXAMPLES --out "$OUT/examples" --rustala "$RUSTALA" --supported "$SUPPORTED" \
   --title "catala-examples ($EXAMPLES)" "$SRC/catala-examples"
-"$BIN" survey $MODULES --out "$OUT/tests" --rustala "$RUSTALA" --supported "$SUPPORTED" \
+"$BIN" survey $MODULES $EXT_TESTS --out "$OUT/tests" --rustala "$RUSTALA" --supported "$SUPPORTED" \
   --title "Catala's tests/*/good ($CATALA)" "$SRC/catala-tests"
