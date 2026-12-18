@@ -283,6 +283,7 @@ pub fn enumeration(e: &EnumDecl, rust_type: impl Fn(&Type) -> TokenStream, docs:
     quote! {
         #docs
         #[derive(Clone, Debug, PartialEq)]
+        #[allow(clippy::enum_variant_names)]
         pub enum #name { #(#cases,)* }
     }
 }
