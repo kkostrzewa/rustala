@@ -21,6 +21,7 @@ mod ast;
 mod builtins;
 mod codegen;
 mod enums;
+mod french;
 mod parse;
 mod states;
 
@@ -29,6 +30,22 @@ use proc_macro::TokenStream;
 #[proc_macro]
 pub fn rustala(input: TokenStream) -> TokenStream {
     let mut program = syn::parse_macro_input!(input as ast::Program);
+    match states::lower(&mut program).and_then(|()| codegen::generate(program)) {
+        Ok(tokens) => tokens.into(),
+        Err(err) => err.to_compile_error().into(),
+    }
+}
+
+/// `rustala!` with Catala's French keywords: `déclaration champ
+/// d'application`, `définition x égal à ...`, `100 EUR` for `100 €`. See
+/// the `french` module for what differs from Catala's French syntax.
+#[proc_macro]
+pub fn rustala_fr(input: TokenStream) -> TokenStream {
+    let english = french::translate(input.into());
+    let mut program = match syn::parse2::<ast::Program>(english) {
+        Ok(program) => program,
+        Err(err) => return err.to_compile_error().into(),
+    };
     match states::lower(&mut program).and_then(|()| codegen::generate(program)) {
         Ok(tokens) => tokens.into(),
         Err(err) => err.to_compile_error().into(),
