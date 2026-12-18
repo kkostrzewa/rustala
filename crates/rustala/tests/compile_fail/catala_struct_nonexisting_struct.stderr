@@ -1,0 +1,7 @@
+error[E0609]: no field `Fo` on type `Foo`
+  --> tests/compile_fail/catala_struct_nonexisting_struct.rs:15:27
+   |
+15 |     definition y equals x.Fo.f
+   |                           ^^ unknown field
+   |
+   = note: available field is: `f`
