@@ -1,0 +1,26 @@
+error[E0277]: Catala has no `integer of` a `bool`
+ --> tests/compile_fail/conversion_wrong_type.rs:7:25
+  |
+2 | / rustala::rustala! {
+3 | |   declaration scope A:
+4 | |     output x content integer
+... |
+7 | |     definition x equals integer of true
+  | |                         ^^^^^^^ not a decimal or money
+8 | | }
+  | |_- required by a bound introduced by this call
+  |
+  = help: the trait `ToInteger` is not implemented for `bool`
+help: the following other types implement trait `ToInteger`
+ --> $WORKSPACE/crates/rustala-runtime/src/ops.rs
+  |
+  | impl ToInteger for Decimal {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^ `Decimal`
+...
+  | impl ToInteger for Money {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^ `Money`
+note: required by a bound in `integer_of`
+ --> $WORKSPACE/crates/rustala-runtime/src/ops.rs
+  |
+  | pub fn integer_of<T: ToInteger>(value: &T) -> BigInt {
+  |                      ^^^^^^^^^ required by this bound in `integer_of`
