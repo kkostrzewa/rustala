@@ -156,7 +156,9 @@ construct for construct.
   their structures `MonthYear.MonthYear` and `Period.Period` (Rust
   `rustala::runtime::stdlib::monthyear::MonthYear` and
   `rustala::runtime::stdlib::period::Period`). As in Catala, `Period` alone
-  names `Period.Period` unless the program declares its own `Period`
+  names `Period.Period` unless the program declares its own `Period`. These
+  types have `=` and are ordered as Catala orders structures and
+  enumerations: field by field (`begin`, then `end`), and by case
 - Lists: `[a; b; c]`, `l1 ++ l2`, `l contains e`, `number of l`,
   `exists x among l such that p`, `for all x among l we have p`,
   `map each x among l [such that p] to e`, `list of x among l such that p`,

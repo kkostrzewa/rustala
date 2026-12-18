@@ -195,6 +195,19 @@ pub mod date {
         }
     }
 
+    /// Catala orders an enumeration's values by case, in declaration order.
+    impl crate::ops::Compare for Month {
+        fn compare(&self, other: &Self, _: Site) -> Result<std::cmp::Ordering, Error> {
+            Ok(self.cmp(other))
+        }
+    }
+
+    impl crate::ops::Compare for DayOfWeek {
+        fn compare(&self, other: &Self, _: Site) -> Result<std::cmp::Ordering, Error> {
+            Ok(self.cmp(other))
+        }
+    }
+
     /// The number of a month, from 1 for January to 12 for December.
     pub fn month_to_integer(m: &Month, _: Site) -> Result<Integer, Error> {
         Ok(BigInt::from(*m as u8 + 1))
@@ -240,6 +253,13 @@ pub mod monthyear {
     pub struct MonthYear {
         pub year_number: Integer,
         pub month_name: Month,
+    }
+
+    /// Catala orders a structure field by field, in declaration order.
+    impl crate::ops::Compare for MonthYear {
+        fn compare(&self, other: &Self, site: Site) -> Result<std::cmp::Ordering, Error> {
+            Ok(self.year_number.compare(&other.year_number, site)?.then(self.month_name.compare(&other.month_name, site)?))
+        }
     }
 
     impl Equal for MonthYear {
@@ -304,6 +324,13 @@ pub mod period {
     pub struct Period {
         pub begin: Date,
         pub end: Date,
+    }
+
+    /// Catala orders a structure field by field: `begin`, then `end`.
+    impl crate::ops::Compare for Period {
+        fn compare(&self, other: &Self, site: Site) -> Result<std::cmp::Ordering, Error> {
+            Ok(self.begin.compare(&other.begin, site)?.then(self.end.compare(&other.end, site)?))
+        }
     }
 
     impl Equal for Period {
