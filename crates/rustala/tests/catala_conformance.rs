@@ -8,7 +8,8 @@
 //! and the top-level definition tests of `tests/name_resolution`, `tests/trace`,
 //! `tests/scope` and `tests/func`, the date tests of `tests/date`,
 //! `tests/typing/good/overload`, `tests/name_resolution/good/keywords`,
-//! `tests/stdlib/date` and `tests/date/good/jour_de_la_semaine`, and the assertion tests of `tests/assertions`,
+//! `tests/stdlib/date`, `tests/stdlib/monthyear`, `tests/stdlib/period` and
+//! `tests/date/good/jour_de_la_semaine`, and the assertion tests of `tests/assertions`,
 //! `tests/trace`, `tests/dec` and `tests/money`, and the list tests of
 //! `tests/array`, `tests/tuples`, `tests/stdlib/list` and `tests/func`.
 //! Each module names the file it ports.
@@ -2915,6 +2916,305 @@ mod jour_de_la_semaine {
         assert_eq!(out.sunday, DayOfWeek::Sunday);
         // Catala prints them by name.
         assert_eq!(out.monday.to_string(), "Monday");
+    }
+}
+
+/// tests/stdlib/monthyear.catala_en, as is.
+mod stdlib_monthyear {
+    use super::*;
+    use rustala::runtime::stdlib::date::Month;
+    rustala! {
+      declaration scope Tunit:
+        output my1 content MonthYear.MonthYear
+        output my2 content MonthYear.MonthYear
+        output my3 content MonthYear.MonthYear
+
+      scope Tunit:
+
+        // MonthYears
+
+        definition my1 equals MonthYear.from_date of |2000-01-01|
+        definition my2 equals MonthYear.from_date of |2010-06-06|
+        definition my3 equals MonthYear.from_date of |2020-12-31|
+
+        assertion
+          my1.year_number = 2000
+          and my1.month_name = Date.Month.January
+          and my2.year_number = 2010
+          and my2.month_name = Date.Month.June
+          and my3.year_number = 2020
+          and my3.month_name = Date.Month.December
+
+        // (first|last)_day_of_month
+        assertion
+          MonthYear.first_day_of_month of my1 = |2000-01-01|
+          and MonthYear.first_day_of_month of my2 = |2010-06-01|
+          and MonthYear.first_day_of_month of my3 = |2020-12-01|
+          and MonthYear.last_day_of_month of my1 = |2000-01-31|
+          and MonthYear.last_day_of_month of my2 = |2010-06-30|
+          and MonthYear.last_day_of_month of my3 = |2020-12-31|
+
+        // is_(before|after|in)_the_month
+        assertion
+          not (MonthYear.is_before_the_month of my2, |2060-10-10|)
+          and not (MonthYear.is_before_the_month of my2, |2010-06-01|)
+          and (MonthYear.is_before_the_month of my2, |2010-05-10|)
+        assertion
+          MonthYear.is_after_the_month of my2, |2060-10-10|
+          and not (MonthYear.is_after_the_month of my2, |2010-06-01|)
+          and not (MonthYear.is_after_the_month of my2, |2010-05-10|)
+        assertion
+          not (MonthYear.is_in_the_month of my2, |2060-10-10|)
+          and (MonthYear.is_in_the_month of my2, |2010-06-01|)
+          and (MonthYear.is_in_the_month of my2, |2010-06-30|)
+          and not (MonthYear.is_in_the_month of my2, |2010-05-10|)
+
+        // is_(before|after)_the_month
+        assertion
+          not (MonthYear.is_before_the_month of my2, |2060-10-10|)
+          and not (MonthYear.is_before_the_month of my2, |2010-06-01|)
+          and MonthYear.is_before_the_month of my2, |2010-05-10|
+        assertion
+          MonthYear.is_after_the_month of my2, |2060-10-10|
+          and not (MonthYear.is_after_the_month of my2, |2010-06-01|)
+          and not (MonthYear.is_after_the_month of my2, |2010-05-10|)
+        assertion
+          not (MonthYear.is_in_the_month of my2, |2060-10-10|)
+          and MonthYear.is_in_the_month of my2, |2010-06-01|
+          and MonthYear.is_in_the_month of my2, |2010-06-30|
+          and not (MonthYear.is_in_the_month of my2, |2010-05-10|)
+
+        // is_(after|before)_the_(previous|next)_of_month
+        assertion
+          not (MonthYear.is_before_or_during_month of my2, |2060-10-10|)
+          and not (MonthYear.is_before_or_during_month of my2, |2010-07-01|)
+          and MonthYear.is_before_or_during_month of my2, |2010-06-30|
+          and MonthYear.is_before_or_during_month of my2, |2010-06-01|
+          and MonthYear.is_before_or_during_month of my2, |2010-05-10|
+        assertion
+          MonthYear.is_during_or_after_month of my2, |2060-10-10|
+          and MonthYear.is_during_or_after_month of my2, |2010-06-01|
+          and MonthYear.is_during_or_after_month of my2, |2010-06-30|
+          and not (MonthYear.is_during_or_after_month of my2, |2010-05-10|)
+          and not (MonthYear.is_during_or_after_month of my2, |2010-05-31|)
+    }
+
+    #[test]
+    fn catala() {
+        let out = tunit(&TunitIn {}).unwrap();
+        assert_eq!(out.my2.year_number, 2010.into());
+        assert_eq!(out.my2.month_name, Month::June);
+    }
+}
+
+fn period(begin: &str, end: &str) -> rustala::runtime::stdlib::period::Period {
+    rustala::runtime::stdlib::period::Period { begin: date(begin), end: date(end) }
+}
+
+/// tests/stdlib/period.catala_en, as is. The expected lists are Catala's.
+mod stdlib_period {
+    use super::*;
+    rustala! {
+      declaration mk_p
+        content Period
+        depends on b content date, e content date
+        equals
+          Period { -- begin: b -- end: e }
+
+      declaration scope Tunit:
+        output p_one_day content Period
+        output p_bad content Period.Period
+        output p_succ_one_day content Period
+        output p_in_succ_one_day content Period
+        output p_from_month_and_year content Period
+        output p_from_year content Period
+
+      scope Tunit:
+        definition p_one_day equals mk_p of (|2020-01-01|, |2020-01-01|)
+        assertion (Period.valid of p_one_day and Period.duration of p_one_day = 1 day)
+
+        definition p_bad equals mk_p of (|2020-01-02|, |2020-01-01|)
+        assertion (not (Period.valid of p_bad))
+
+        definition p_succ_one_day equals mk_p of (|2020-01-02|, |2020-01-03|)
+        assertion (Period.valid of p_succ_one_day)
+        assertion (Period.are_adjacent of p_one_day, p_succ_one_day)
+        assertion ((Period.intersection of p_one_day, p_succ_one_day) with pattern Absent)
+        assertion (Period.join of p_one_day, p_succ_one_day = mk_p of |2020-01-01|, |2020-01-03|)
+        assertion (Period.covers of p_one_day, p_succ_one_day = false)
+        assertion (Period.overlaps of p_one_day, p_succ_one_day = false)
+        assertion (Period.is_before of p_succ_one_day, p_one_day.begin = true)
+        assertion (Period.is_after of p_one_day, p_succ_one_day.begin = true)
+        assertion (Period.is_contained of p_succ_one_day, |2020-01-02|)
+
+        definition p_in_succ_one_day equals mk_p of (|2020-01-03|, |2020-01-03|)
+        assertion (
+          Period.valid of p_in_succ_one_day
+          and not (Period.are_adjacent of p_succ_one_day, p_in_succ_one_day)
+          and (
+            (Period.intersection of p_succ_one_day, p_in_succ_one_day)
+            with pattern Present content p
+            and p = (mk_p of |2020-01-03|, |2020-01-03|)
+          )
+          and (Period.join of p_succ_one_day, p_in_succ_one_day = p_succ_one_day)
+          and (Period.covers of p_succ_one_day, p_in_succ_one_day = true)
+          and (Period.overlaps of p_succ_one_day, p_in_succ_one_day = true)
+        )
+
+        assertion (
+          (Period.find_period of [ p_one_day; p_succ_one_day; p_in_succ_one_day ], |2020-01-04|) with pattern Absent
+          and (
+            (
+              Period.find_period of
+                [ p_one_day; p_succ_one_day; p_in_succ_one_day ],
+                |2020-01-03|
+            )
+            with pattern Present content p
+            and p = p_succ_one_day
+          )
+        )
+
+        definition p_from_month_and_year equals Period.of_month_and_year of Date.Month.May, 1968
+        assertion p_from_month_and_year = Period { -- begin: |1968-05-01| -- end: |1968-05-31| }
+
+        definition p_from_year equals Period.of_year of 2002
+        assertion p_from_year = Period { -- begin: |2002-01-01| -- end: |2002-12-31| }
+
+      declaration scope Tsort:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort:
+        definition o1 equals
+          Period.sort_by_date of []
+        definition o2 equals
+          Period.sort_by_date of [ (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, 1) ]
+        definition o3 equals
+          Period.sort_by_date of
+            [
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, 1);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, 2)
+            ]
+        definition o4 equals
+          Period.sort_by_date of
+            [
+              (Period { -- begin: |2020-12-01| -- end: |2020-01-10| }, $7);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, $2);
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, $1);
+              (Period { -- begin: |2020-04-01| -- end: |1999-01-01| }, $3);
+              (Period { -- begin: |2020-06-01| -- end: |2020-01-10| }, $4);
+              (Period { -- begin: |2020-11-01| -- end: |2020-01-10| }, $5);
+              (Period { -- begin: |2020-11-02| -- end: |2020-01-10| }, $6)
+            ]
+        definition o5 equals
+          Period.sort_by_date of
+            [
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-04| }, 1.0);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, 3.0);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, 4.0);
+              (Period.Period { -- begin: |2020-01-01| -- end: |2020-01-03| }, 2.0)
+            ]
+
+      declaration scope Tsplit_by_month:
+        output o1 content list of Period.Period
+        output o2 content list of Period.Period
+        output o3 content list of Period.Period
+        output o4 content list of Period.Period
+        output o5 content list of Period.Period
+        output o6 content list of Period.Period
+
+      scope Tsplit_by_month:
+        definition o1 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-10| -- end: |2020-01-20| }
+        definition o2 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-10| -- end: |2019-12-12| }
+        definition o3 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-01| -- end: |2020-02-01| }
+        definition o4 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-10| -- end: |2020-02-01| }
+        definition o5 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-10| -- end: |2020-04-17| }
+        definition o6 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-31| -- end: |2020-04-17| }
+
+      declaration scope Tsplit_by_year:
+        output o1 content list of Period.Period
+        output o2 content list of Period.Period
+        output o3 content list of Period.Period
+        output o4 content list of Period.Period
+        output o5 content list of Period.Period
+        output o6 content list of Period.Period
+
+      scope Tsplit_by_year:
+        definition o1 equals
+          Period.split_by_year of
+            January,
+            Period.Period { -- begin: |2001-10-01| -- end: |2001-12-01| }
+        definition o2 equals
+          Period.split_by_year of
+            January,
+            Period.Period { -- begin: |2001-01-10| -- end: |2000-12-12| }
+        definition o3 equals
+          Period.split_by_year of
+            January,
+            Period.Period { -- begin: |2001-01-01| -- end: |2002-01-01| }
+        definition o4 equals
+          Period.split_by_year of
+            January,
+            Period.Period { -- begin: |2001-10-10| -- end: |2002-01-01| }
+        definition o5 equals
+          Period.split_by_year of
+            January,
+            Period.Period { -- begin: |2001-10-10| -- end: |2008-04-17| }
+        definition o6 equals
+          Period.split_by_year of
+            November,
+            Period.Period { -- begin: |2001-10-10| -- end: |2008-04-17| }
+    }
+
+    #[test]
+    fn unit() {
+        let out = tunit(&TunitIn {}).unwrap();
+        assert_eq!(out.p_from_year, period("2002-01-01", "2002-12-31"));
+    }
+
+    #[test]
+    fn sort() {
+        let out = tsort(&TsortIn {}).unwrap();
+        assert!(out.o1.is_empty());
+        assert_eq!(out.o2, vec![(period("2020-01-01", "2020-01-10"), 1.into())]);
+        assert_eq!(out.o3, vec![(period("2020-01-01", "2020-01-10"), 1.into()), (period("2020-02-01", "2020-01-10"), 2.into())]);
+        let o4: Vec<(rustala::runtime::stdlib::period::Period, String)> =
+            out.o4.iter().map(|(p, m)| (p.clone(), m.to_string())).collect();
+        assert_eq!(o4, vec![(period("2020-01-01", "2020-01-10"), "$" .to_string() + "1.00"), (period("2020-02-01", "2020-01-10"), "$" .to_string() + "2.00"), (period("2020-04-01", "1999-01-01"), "$" .to_string() + "3.00"), (period("2020-06-01", "2020-01-10"), "$" .to_string() + "4.00"), (period("2020-11-01", "2020-01-10"), "$" .to_string() + "5.00"), (period("2020-11-02", "2020-01-10"), "$" .to_string() + "6.00"), (period("2020-12-01", "2020-01-10"), "$" .to_string() + "7.00")]);
+        let o5: Vec<(rustala::runtime::stdlib::period::Period, String)> =
+            out.o5.iter().map(|(p, d)| (p.clone(), d.to_string())).collect();
+        assert_eq!(o5, vec![(period("2020-01-01", "2020-01-04"), "1.0".to_string()), (period("2020-01-01", "2020-01-03"), "2.0".to_string()), (period("2020-02-01", "2020-01-10"), "3.0".to_string()), (period("2020-02-01", "2020-01-10"), "4.0".to_string())]);
+    }
+
+    #[test]
+    fn split_by_month() {
+        let out = tsplit_by_month(&Tsplit_by_monthIn {}).unwrap();
+        assert_eq!(out.o1, vec![period("2020-01-10", "2020-01-20")]);
+        assert!(out.o2.is_empty());
+        assert_eq!(out.o3, vec![period("2020-01-01", "2020-02-01")]);
+        assert_eq!(out.o4, vec![period("2020-01-10", "2020-02-01")]);
+        assert_eq!(out.o5, vec![period("2020-01-10", "2020-01-31"), period("2020-02-01", "2020-02-29"), period("2020-03-01", "2020-03-31"), period("2020-04-01", "2020-04-17")]);
+        assert_eq!(out.o6, vec![period("2020-01-31", "2020-01-31"), period("2020-02-01", "2020-02-29"), period("2020-03-01", "2020-03-31"), period("2020-04-01", "2020-04-17")]);
+    }
+
+    #[test]
+    fn split_by_year() {
+        let out = tsplit_by_year(&Tsplit_by_yearIn {}).unwrap();
+        assert_eq!(out.o1, vec![period("2001-10-01", "2001-12-01")]);
+        assert!(out.o2.is_empty());
+        assert_eq!(out.o3, vec![period("2001-01-01", "2002-01-01")]);
+        assert_eq!(out.o4, vec![period("2001-10-10", "2002-01-01")]);
+        assert_eq!(out.o5, vec![period("2001-10-10", "2001-12-31"), period("2002-01-01", "2002-12-31"), period("2003-01-01", "2003-12-31"), period("2004-01-01", "2004-12-31"), period("2005-01-01", "2005-12-31"), period("2006-01-01", "2006-12-31"), period("2007-01-01", "2007-12-31"), period("2008-01-01", "2008-04-17")]);
+        assert_eq!(out.o6, vec![period("2001-10-10", "2001-10-31"), period("2001-11-01", "2002-10-31"), period("2002-11-01", "2003-10-31"), period("2003-11-01", "2004-10-31"), period("2004-11-01", "2005-10-31"), period("2005-11-01", "2006-10-31"), period("2006-11-01", "2007-10-31"), period("2007-11-01", "2008-04-17")]);
     }
 }
 

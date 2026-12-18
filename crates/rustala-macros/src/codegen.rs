@@ -60,7 +60,7 @@ fn rust_type(ty: &Type) -> TokenStream {
         Type::Boolean => quote!(bool),
         Type::Date => quote!(#rt::Date),
         Type::Duration => quote!(#rt::Duration),
-        Type::Named(name) => crate::builtins::enum_path(&name.to_string()).unwrap_or_else(|| quote!(#name)),
+        Type::Named(name) => crate::builtins::type_path(&name.to_string()).unwrap_or_else(|| quote!(#name)),
         Type::Tuple(types) => {
             let types = types.iter().map(rust_type);
             quote!((#(#types),*))
@@ -243,8 +243,9 @@ pub fn generate(program: Program) -> Result<TokenStream> {
         }
     }
     let stdlib_enums = crate::builtins::enum_decls();
+    let stdlib_structs = crate::builtins::struct_decls();
     let mut types = Types::new(
-        &structs.iter().collect::<Vec<_>>(),
+        &structs.iter().chain(&stdlib_structs).collect::<Vec<_>>(),
         &enumerations.iter().chain(&stdlib_enums).collect::<Vec<_>>(),
     )?;
     types.globals = topdefs.iter().map(|t| (t.name.to_string(), t.ty.clone())).collect();
@@ -1317,7 +1318,8 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::StructLit(name, fields) => {
             let values = fields.iter().map(|(_, e)| expr(e, cx, locals)).collect::<Result<Vec<_>>>()?;
             let names = fields.iter().map(|(f, _)| f);
-            quote!(#name { #(#names: #values,)* })
+            let path = crate::builtins::type_path(&name.to_string()).unwrap_or_else(|| quote!(#name));
+            quote!(#path { #(#names: #values,)* })
         }
         Expr::ScopeCall(scope, args, span) => scope_call(scope, args, *span, cx, locals)?,
         Expr::Neg(inner, span) => {

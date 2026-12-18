@@ -176,7 +176,7 @@ fn parse_type(input: ParseStream) -> Result<Type> {
     if crate::builtins::is_module(&ident.to_string()) && input.peek(Token![.]) {
         input.parse::<Token![.]>()?;
         let ty = name(input, "a type")?;
-        return match crate::builtins::enum_type(&ident.to_string(), &ty.to_string()) {
+        return match crate::builtins::stdlib_type(&ident.to_string(), &ty.to_string()) {
             Some(internal) => Ok(Type::Named(Ident::new(&internal.to_string(), ty.span()))),
             None => Err(syn::Error::new(ty.span(), format!("`{ident}.{ty}` is not a type of Catala's standard library that rustala supports"))),
         };
@@ -188,7 +188,10 @@ fn parse_type(input: ParseStream) -> Result<Type> {
         "boolean" => Type::Boolean,
         "date" => Type::Date,
         "duration" => Type::Duration,
-        _ => Type::Named(ident),
+        _ => match crate::builtins::eponymous_struct(&ident) {
+            Some(internal) => Type::Named(internal),
+            None => Type::Named(ident),
+        },
     })
 }
 
@@ -877,6 +880,17 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
         let fork = input.fork();
         let module = Ident::parse_any(&fork)?;
         fork.parse::<Token![.]>()?;
+        // `Period.Period { -- begin: ... }`: a structure of the standard library.
+        if peek_uident(&fork) && fork.peek2(syn::token::Brace) {
+            let name = Ident::parse_any(&fork)?;
+            if let Some(internal) = crate::builtins::stdlib_type(&module.to_string(), &name.to_string()) {
+                Ident::parse_any(input)?;
+                input.parse::<Token![.]>()?;
+                Ident::parse_any(input)?;
+                let internal = Ident::new(&internal.to_string(), name.span());
+                return Ok(Expr::StructLit(internal, parse_fields(input)?));
+            }
+        }
         if fork.cursor().ident().is_some_and(|(i, _)| !is_uident(&i)) {
             input.parse::<Ident>()?;
             input.parse::<Token![.]>()?;
@@ -886,6 +900,7 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
     }
     if peek_uident(input) && input.peek2(syn::token::Brace) {
         let name = Ident::parse_any(input)?;
+        let name = crate::builtins::eponymous_struct(&name).unwrap_or(name);
         return Ok(Expr::StructLit(name, parse_fields(input)?));
     }
     if peek_uident(input) {

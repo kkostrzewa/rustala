@@ -1,8 +1,8 @@
 //! The parts of Catala's standard library that Rustala supports: the
 //! functions and enumerations of its `Date` and `Duration` modules
 //! (`stdlib/date_en.catala_en` and `stdlib/duration_en.catala_en` in the
-//! Catala repository), the `sum` of each number type, and the `List`
-//! functions that need no `optional`.
+//! Catala repository), its `MonthYear` and `Period` modules with their
+//! structures, the `sum` of each number type, and the `List` functions.
 //!
 //! `rustala!` turns `Date.get_year of d` into `stdlib::date::get_year(&d, site)`.
 //! Every function takes its arguments by reference and the [`Site`] of the
@@ -221,6 +221,220 @@ pub mod date {
     /// The day of the week of a date.
     pub fn day_of_week(d: &Date, _: Site) -> Result<DayOfWeek, Error> {
         Ok(DAYS[d.weekday() as usize])
+    }
+}
+
+/// Catala's `MonthYear` module (`stdlib/monthyear_en.catala_en`): a month of
+/// a given year.
+pub mod monthyear {
+    use num_bigint::BigInt;
+
+    use super::date::{self, Month};
+    use crate::dates::Date;
+    use crate::default::Error;
+    use crate::ops::{Equal, Site};
+    use crate::Integer;
+
+    /// Catala's `MonthYear.MonthYear`.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct MonthYear {
+        pub year_number: Integer,
+        pub month_name: Month,
+    }
+
+    impl Equal for MonthYear {
+        fn equal(&self, other: &Self, site: Site) -> Result<bool, Error> {
+            Ok(self.year_number.equal(&other.year_number, site)? && self.month_name.equal(&other.month_name, site)?)
+        }
+    }
+
+    /// The month and year of a date.
+    pub fn from_date(d: &Date, site: Site) -> Result<MonthYear, Error> {
+        Ok(MonthYear {
+            year_number: BigInt::from(d.year()),
+            month_name: date::integer_to_month(&BigInt::from(d.month()), site)?,
+        })
+    }
+
+    pub fn first_day_of_month(m: &MonthYear, site: Site) -> Result<Date, Error> {
+        let month = date::month_to_integer(&m.month_name, site)?;
+        date::of_year_month_day(&m.year_number, &month, &BigInt::from(1), site)
+    }
+
+    pub fn last_day_of_month(m: &MonthYear, site: Site) -> Result<Date, Error> {
+        Ok(first_day_of_month(m, site)?.last_day_of_month())
+    }
+
+    /// Whether `d` comes before the month.
+    pub fn is_before_the_month(m: &MonthYear, d: &Date, site: Site) -> Result<bool, Error> {
+        Ok(*d < first_day_of_month(m, site)?)
+    }
+
+    /// Whether `d` comes after the month.
+    pub fn is_after_the_month(m: &MonthYear, d: &Date, site: Site) -> Result<bool, Error> {
+        Ok(*d > last_day_of_month(m, site)?)
+    }
+
+    pub fn is_in_the_month(m: &MonthYear, d: &Date, site: Site) -> Result<bool, Error> {
+        Ok(is_before_or_during_month(m, d, site)? && is_during_or_after_month(m, d, site)?)
+    }
+
+    pub fn is_before_or_during_month(m: &MonthYear, d: &Date, site: Site) -> Result<bool, Error> {
+        Ok(*d <= last_day_of_month(m, site)?)
+    }
+
+    pub fn is_during_or_after_month(m: &MonthYear, d: &Date, site: Site) -> Result<bool, Error> {
+        Ok(*d >= first_day_of_month(m, site)?)
+    }
+}
+
+/// Catala's `Period` module (`stdlib/period_en.catala_en` and the OCaml
+/// `period_internal.ml` behind it): periods of days, both ends included.
+pub mod period {
+    use num_bigint::BigInt;
+
+    use super::date::{self, Month};
+    use crate::dates::{Date, Duration};
+    use crate::default::Error;
+    use crate::ops::{Equal, Minus, Plus, Site};
+    use crate::Integer;
+
+    /// Catala's `Period.Period`: from `begin` to `end`, both included.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Period {
+        pub begin: Date,
+        pub end: Date,
+    }
+
+    impl Equal for Period {
+        fn equal(&self, other: &Self, _: Site) -> Result<bool, Error> {
+            Ok(self == other)
+        }
+    }
+
+    fn one_day() -> Duration {
+        Duration::new(0, 0, 1)
+    }
+
+    /// The whole month `pmonth` of year `pyear`.
+    pub fn of_month_and_year(pmonth: &Month, pyear: &Integer, site: Site) -> Result<Period, Error> {
+        let month = date::month_to_integer(pmonth, site)?;
+        let begin = date::of_year_month_day(pyear, &month, &BigInt::from(1), site)?;
+        Ok(Period { begin, end: begin.last_day_of_month() })
+    }
+
+    /// The whole year `pyear`.
+    pub fn of_year(pyear: &Integer, site: Site) -> Result<Period, Error> {
+        Ok(Period {
+            begin: date::of_year_month_day(pyear, &BigInt::from(1), &BigInt::from(1), site)?,
+            end: date::of_year_month_day(pyear, &BigInt::from(12), &BigInt::from(31), site)?,
+        })
+    }
+
+    /// Whether the period ends no earlier than it begins.
+    pub fn valid(p: &Period, _: Site) -> Result<bool, Error> {
+        Ok(p.end >= p.begin)
+    }
+
+    /// The number of days in the period, as a duration: `1 day + end - begin`.
+    pub fn duration(p: &Period, site: Site) -> Result<Duration, Error> {
+        p.end.plus(&one_day(), site)?.minus(&p.begin, site)
+    }
+
+    /// Whether `p2` begins the day after `p1` ends.
+    pub fn are_adjacent(p1: &Period, p2: &Period, site: Site) -> Result<bool, Error> {
+        Ok(p1.end == p2.begin.minus(&one_day(), site)?)
+    }
+
+    /// The smallest period that covers both.
+    pub fn join(p1: &Period, p2: &Period, _: Site) -> Result<Period, Error> {
+        Ok(Period { begin: p1.begin.min(p2.begin), end: p1.end.max(p2.end) })
+    }
+
+    /// The days both periods have, if any.
+    pub fn intersection(p1: &Period, p2: &Period, site: Site) -> Result<Option<Period>, Error> {
+        let p = Period { begin: p1.begin.max(p2.begin), end: p1.end.min(p2.end) };
+        Ok(if valid(&p, site)? { Some(p) } else { None })
+    }
+
+    pub fn overlaps(p1: &Period, p2: &Period, site: Site) -> Result<bool, Error> {
+        Ok(intersection(p1, p2, site)?.is_some())
+    }
+
+    /// Whether `long` covers all of `short`.
+    pub fn covers(long: &Period, short: &Period, _: Site) -> Result<bool, Error> {
+        Ok(long.begin <= short.begin && short.end <= long.end)
+    }
+
+    pub fn is_contained(p: &Period, d: &Date, _: Site) -> Result<bool, Error> {
+        Ok(p.begin <= *d && *d <= p.end)
+    }
+
+    pub fn is_before(p: &Period, d: &Date, _: Site) -> Result<bool, Error> {
+        Ok(*d < p.begin)
+    }
+
+    pub fn is_after(p: &Period, d: &Date, _: Site) -> Result<bool, Error> {
+        Ok(*d > p.end)
+    }
+
+    /// The first period of the list that contains `d`.
+    pub fn find_period(l: &[Period], d: &Date, site: Site) -> Result<Option<Period>, Error> {
+        for p in l {
+            if is_contained(p, d, site)? {
+                return Ok(Some(p.clone()));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The list sorted by the periods' beginnings, keeping the order of
+    /// periods that begin the same day.
+    pub fn sort_by_date<T: Clone>(l: &[(Period, T)], _: Site) -> Result<Vec<(Period, T)>, Error> {
+        let mut sorted = l.to_vec();
+        sorted.sort_by_key(|(p, _)| p.begin);
+        Ok(sorted)
+    }
+
+    /// Splits the period at each change of `next(start)`, as Catala's
+    /// `period_internal.ml` does: empty when the period is a single day or
+    /// less, and the last piece ends on `stop`.
+    fn split(
+        mut start: Date,
+        stop: Date,
+        next: impl Fn(Date) -> Result<Date, Error>,
+        site: Site,
+    ) -> Result<Vec<Period>, Error> {
+        let mut out = Vec::new();
+        loop {
+            let following = next(start)?;
+            if following < stop {
+                out.push(Period { begin: start, end: following.minus(&one_day(), site)? });
+                start = following;
+            } else {
+                if start < stop {
+                    out.push(Period { begin: start, end: stop });
+                }
+                return Ok(out);
+            }
+        }
+    }
+
+    /// The period cut at the beginning of each month.
+    pub fn split_by_month(p: &Period, site: Site) -> Result<Vec<Period>, Error> {
+        split(p.begin, p.end, |d| d.first_day_of_month().plus(&Duration::new(0, 1, 0), site), site)
+    }
+
+    /// The period cut at the beginning of each year that starts in
+    /// `starting_month`.
+    pub fn split_by_year(starting_month: &Month, p: &Period, site: Site) -> Result<Vec<Period>, Error> {
+        let start_month = *starting_month as u8 + 1;
+        let next = |d: Date| {
+            let year = if d.month() < start_month { d.year() - 1 } else { d.year() };
+            let first = Date::new(year, start_month, 1).expect("the first day of a month exists");
+            first.plus(&Duration::new(1, 0, 0), site)
+        };
+        split(p.begin, p.end, next, site)
     }
 }
 
