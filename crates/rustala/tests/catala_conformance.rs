@@ -4702,3 +4702,147 @@ mod introspection_bad_durations {
         assert!(matches!(s4(&S4In {}), Err(Error::UncomparableDurations { .. })));
     }
 }
+
+/// tests/backends/nested_options.catala_en
+mod backends_nested_options {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        input i content optional of optional of integer
+        output o content integer
+
+      scope S:
+        definition o equals
+          match i with pattern
+          -- Absent: 0
+          -- Present content x:
+             match x with pattern
+             -- Absent: 1
+             -- Present content n: 2
+
+
+      declaration scope Test:
+        output o scope S
+
+      scope Test:
+        definition o.i equals Present content Absent
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(test(&TestIn {}).unwrap().o.o, 1.into());
+        assert_eq!(s(&SIn { i: None }).unwrap().o, 0.into());
+        assert_eq!(s(&SIn { i: Some(Some(5.into())) }).unwrap().o, 2.into());
+    }
+}
+
+/// tests/backends/simple.catala_en, run rather than compiled to C
+mod backends_simple {
+    use super::*;
+    rustala! {
+      declaration structure Foo:
+        data x content boolean
+        data y content decimal
+
+      declaration enumeration Bar:
+        -- No
+        -- Yes content Foo
+
+
+      declaration scope Baz:
+        context a content Bar
+        output b content decimal
+        output c content list of decimal
+
+      scope Baz:
+        definition a equals No
+
+        definition b equals
+          match a with pattern
+          -- No: 0.0
+          -- Yes content foo: foo.y + if foo.x then 1.0 else 0.0
+
+        exception definition b under condition
+          a with pattern No
+        consequence equals 42.0
+
+        definition c equals [b;b]
+    }
+
+    #[test]
+    fn catala() {
+        // Catala's test checks the C backend's output; this runs it.
+        let out = baz(&BazIn { a: None }).unwrap();
+        let d = |x: &str| x.parse::<Decimal>().unwrap();
+        assert_eq!(out.b, d("42.0"));
+        assert_eq!(out.c, vec![d("42.0"), d("42.0")]);
+        let yes = Bar::Yes(Foo { x: true, y: d("1.5") });
+        assert_eq!(baz(&BazIn { a: Some(yes) }).unwrap().b, d("2.5"));
+    }
+}
+
+/// tests/trace/good/bit_of_everything.catala_en
+mod trace_bit_of_everything {
+    use super::*;
+    rustala! {
+      declaration f
+        content boolean
+        depends on x content integer
+        equals
+          if x = 0 then false else true
+
+      declaration scope A:
+        input i content boolean
+        output f_scope_a content boolean depends on x content integer
+        output a_A content boolean
+
+      scope A:
+        definition f_scope_a of x equals
+          match (if x = 3 then Absent else Present content 3) with pattern
+          -- Absent : false
+          -- anything : true
+        definition a_A equals i
+
+
+      declaration scope T:
+        output a_T content boolean
+        ssv scope A
+        internal g content boolean depends on x content integer
+        output res content A
+
+      scope T:
+        definition ssv.i equals let zzz equals 333 in true
+
+        label base
+        definition a_T equals ssv.a_A
+
+        label one exception base
+        definition a_T
+        under condition 42 = 42
+        consequence equals
+          not ssv.a_A
+
+        label two exception one
+        definition a_T
+        under condition 43 > 43
+        consequence equals
+          not (ssv.f_scope_a of 2 or ssv.a_A)
+
+        definition g of x equals
+          match (if x = 3 then Absent else Present content 3) with pattern
+          -- Absent : false
+          -- anything : true
+
+        definition res equals
+          output of A with { -- i: f of 2 or g of 3 }
+
+        assertion 42 = 42
+    }
+
+    #[test]
+    fn catala() {
+        let out = t(&TIn {}).unwrap();
+        assert!(!out.a_T);
+        assert!(out.res.a_A);
+    }
+}

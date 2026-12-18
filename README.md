@@ -266,6 +266,9 @@ Everything inside a `rustala!` block is Catala syntax except:
 | `# comment` | `// comment` | Apostrophes and quotes in comments break Rust's tokenizer |
 | `100 €` | to be decided | `€` is not a Rust token |
 
+`if` and `let` can be the right operand of an operator and extend as far
+right as they can: `x + if c then 1 else 0`.
+
 As in Catala, `and`, `or` and `xor` have the same precedence, so mixing them
 needs parentheses: `a and b or c` is rejected, `(a and b) or c` is not.
 

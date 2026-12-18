@@ -828,6 +828,11 @@ fn parse_unary(input: ParseStream) -> Result<Expr> {
 }
 
 fn parse_primary(input: ParseStream) -> Result<Expr> {
+    // `x + if c then a else b`: as in Catala, `if` and `let` may be an
+    // operand, and reach as far right as they can.
+    if peek_kw(input, "if") || peek_kw(input, "let") {
+        return parse_expr(input);
+    }
     if input.peek(syn::token::Paren) {
         let span = input.span();
         let content;
