@@ -229,3 +229,75 @@ mod literals {
         assert_eq!(out.premier, Some(Money::from_units(20)));
     }
 }
+
+/// tests/date/good/jour_de_la_semaine.catala_fr
+mod date_jour_de_la_semaine {
+    use super::*;
+    rustala_fr! {
+      déclaration champ_d_application S:
+        résultat lundi contenu Date.Jour_de_la_semaine
+        résultat mardi contenu Date.Jour_de_la_semaine
+        résultat mercredi contenu Date.Jour_de_la_semaine
+        résultat samedi contenu Date.Jour_de_la_semaine
+        résultat dimanche contenu Date.Jour_de_la_semaine
+
+      champ_d_application S:
+        définition lundi égal à Date.jour_de_la_semaine de |2026-03-23|
+        définition mardi égal à Date.jour_de_la_semaine de |2026-03-24|
+        définition mercredi égal à Date.jour_de_la_semaine de |2026-03-25|
+        définition samedi égal à Date.jour_de_la_semaine de |2026-03-28|
+        définition dimanche égal à Date.jour_de_la_semaine de |2026-03-29|
+    }
+
+    #[test]
+    fn catala() {
+        use rustala::runtime::stdlib::date::DayOfWeek;
+        let out = s(&SIn {}).unwrap();
+        assert_eq!(
+            [out.lundi, out.mardi, out.mercredi, out.samedi, out.dimanche],
+            [DayOfWeek::Monday, DayOfWeek::Tuesday, DayOfWeek::Wednesday, DayOfWeek::Saturday, DayOfWeek::Sunday]
+        );
+    }
+}
+
+/// The French names of the standard library: modules, functions,
+/// constructors and structure fields.
+mod stdlib_names {
+    use super::*;
+    rustala_fr! {
+      déclaration champ_d_application Noms:
+        résultat ma contenu MoisAnnée.MoisAnnée
+        résultat le_mois contenu Date.Mois
+        résultat année contenu entier
+        résultat p contenu Période.Période
+        résultat jours contenu durée
+        résultat plafonné contenu argent
+        résultat arrondi_excès contenu décimal
+        résultat dernier contenu optionnel de entier
+        résultat inversée contenu liste de entier
+        résultat est_mars contenu booléen
+
+      champ_d_application Noms:
+        définition ma égal à MoisAnnée.depuis_date de |2000-03-15|
+        définition le_mois égal à ma.nom_mois
+        définition année égal à ma.année
+        définition p égal à Période.depuis_mois_et_année de Mars, 2000
+        définition jours égal à Période.durée de p
+        définition plafonné égal à Argent.plafond de 150 EUR, 100 EUR
+        définition arrondi_excès égal à Décimal.arrondi_par_excès de 2,1
+        définition dernier égal à Liste.dernier_élément de [1; 2; 3]
+        définition inversée égal à Liste.inverse de Liste.séquence de 1, 3
+        définition est_mars égal à le_mois = Mars et p.début = |2000-03-01|
+    }
+
+    #[test]
+    fn names() {
+        let out = noms(&NomsIn {}).unwrap();
+        assert_eq!(out.année, 2000.into());
+        assert_eq!(out.plafonné, Money::from_units(100));
+        assert_eq!(out.arrondi_excès, "3.0".parse().unwrap());
+        assert_eq!(out.dernier, Some(3.into()));
+        assert_eq!(out.inversée, vec![3.into(), 2.into(), 1.into()]);
+        assert!(out.est_mars);
+    }
+}
