@@ -1,8 +1,7 @@
-//! The functions and enumerations of Catala's standard library that
-//! `rustala!` knows: those of the `Date` and `Duration` modules, the `sum`
-//! of `Integer`, `Decimal`, `Money` and `Duration`, and the functions of
-//! `List`. The runtime implements them in
-//! `rustala_runtime::stdlib`.
+//! The functions, enumerations and structures of Catala's standard library
+//! that `rustala!` knows: the `Date`, `Duration`, `Integer`, `Decimal`,
+//! `Money`, `List`, `MonthYear` and `Period` modules. The runtime implements
+//! them in `rustala_runtime::stdlib`.
 
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
@@ -238,6 +237,14 @@ fn typed_signature(module: &str, name: &str) -> Option<(Vec<Type>, Type)> {
         ("Period", "find_period") => (vec![Type::List(Box::new(period())), Date], Type::Optional(Box::new(period()))),
         ("Period", "split_by_month") => (vec![period()], Type::List(Box::new(period()))),
         ("Period", "split_by_year") => (vec![named("Date", "Month"), period()], Type::List(Box::new(period()))),
+        ("Integer", "min" | "max" | "ceiling" | "floor") => (vec![Integer, Integer], Integer),
+        ("Integer", "positive") => (vec![Integer], Integer),
+        ("Decimal", "min" | "max" | "ceiling" | "floor") => (vec![Type::Decimal, Type::Decimal], Type::Decimal),
+        ("Decimal", "positive" | "truncate" | "round_by_excess" | "round_by_default") => (vec![Type::Decimal], Type::Decimal),
+        ("Decimal", "round_to_decimal") => (vec![Type::Decimal, Integer], Type::Decimal),
+        ("Money", "min" | "max" | "ceiling" | "floor" | "in_excess" | "in_default") => (vec![Type::Money, Type::Money], Type::Money),
+        ("Money", "positive" | "truncate" | "round_by_excess" | "round_by_default") => (vec![Type::Money], Type::Money),
+        ("Money", "round_to_decimal") => (vec![Type::Money, Integer], Type::Money),
         ("Duration", "positive") => (vec![Duration], Duration),
         _ => return None,
     };

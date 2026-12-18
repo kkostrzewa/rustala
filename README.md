@@ -33,11 +33,12 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload`, `tests/stdlib/date`, `tests/stdlib/monthyear`, `tests/stdlib/period` and part of `tests/stdlib/list`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload`, `tests/stdlib/date`, `tests/stdlib/monthyear`, `tests/stdlib/period`, `tests/stdlib/money`, `tests/stdlib/rational` and part of `tests/stdlib/list`, ported (some of them) | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
 | `crates/rustala/tests/dates.rs` | Dates and durations beyond Catala's tests | Passing |
+| `crates/rustala/tests/stdlib.rs` | `Integer`, `Decimal` and `Money` standard library functions beyond Catala's tests | Passing |
 | `crates/rustala/tests/assertions.rs` | Assertions beyond Catala's tests | Passing |
 | `crates/rustala/tests/lists.rs` | Lists beyond Catala's tests | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
@@ -95,7 +96,10 @@ construct for construct.
   `Date.add_round_down`, `Date.add_round_up`, `Date.sub_round_down`,
   `Date.sub_round_up`, `Date.is_old_enough_rounding_down` (and `_up`),
   `Date.is_young_enough_rounding_down` (and `_up`), `Duration.positive`,
-  `Integer.sum`, `Decimal.sum`, `Money.sum`, `Duration.sum`, `List.sequence`,
+  `Integer.sum`, `Decimal.sum`, `Money.sum`, `Duration.sum`, `Integer.min`
+  (and `max`, `ceiling`, `floor`, `positive`), the same for `Decimal` and
+  `Money` plus `truncate`, `round_by_excess`, `round_by_default` and
+  `round_to_decimal`, `Money.in_excess`, `Money.in_default`, `List.sequence`,
   `List.reverse`, `List.remove_nth_element`, `List.remove_first_element`,
   `List.remove_last_element`, `List.nth_element`, `List.first_element`,
   `List.last_element`, and the enumerations `Date.Month` and
@@ -249,8 +253,7 @@ alternatives of an or-pattern. Rust's type checker catches type errors
 (`integer * decimal`, `date < duration`), and the error points at the
 operator, but the message names Rust types such as `BigInt`.
 
-Not supported yet: Catala's `--no-fail-on-assert` mode, the standard
-library's other functions of `Integer`, `Decimal` and `Money`, polymorphic
+Not supported yet: Catala's `--no-fail-on-assert` mode, polymorphic
 functions (`anything of type t`), and `<` on structures and enumerations.
 A value whose type Catala leaves open, such as `Absent` or `[]` that nothing
 else constrains, is rejected because Rust must pick a type for it.
