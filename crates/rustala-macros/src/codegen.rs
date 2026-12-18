@@ -8,6 +8,13 @@ use quote::{format_ident, quote, quote_spanned};
 use syn::{Error, Ident, Result};
 
 use crate::ast::*;
+use crate::enums::{self, Local, Types};
+
+/// What expressions in one scope can refer to.
+struct Cx<'a> {
+    vars: &'a HashMap<String, &'a ScopeVar>,
+    types: &'a Types<'a>,
+}
 
 fn rt() -> TokenStream {
     quote!(::rustala::runtime)
@@ -21,6 +28,10 @@ fn rust_type(ty: &Type) -> TokenStream {
         Type::Money => quote!(#rt::Money),
         Type::Boolean => quote!(bool),
         Type::Named(name) => quote!(#name),
+        Type::Tuple(types) => {
+            let types = types.iter().map(rust_type);
+            quote!((#(#types),*))
+        }
     }
 }
 
@@ -48,9 +59,12 @@ pub fn generate(program: Program) -> Result<TokenStream> {
     let mut out = TokenStream::new();
     let mut decls: Vec<ScopeDecl> = Vec::new();
     let mut blocks: Vec<ScopeBlock> = Vec::new();
+    let mut structs: Vec<StructDecl> = Vec::new();
+    let mut enumerations: Vec<EnumDecl> = Vec::new();
     for item in program.items {
         match item {
-            Item::Structure(s) => out.extend(structure(&s)),
+            Item::Structure(s) => structs.push(s),
+            Item::Enumeration(e) => enumerations.push(e),
             Item::ScopeDecl(d) => {
                 if let Some(prev) = decls.iter().find(|p| p.name == d.name) {
                     let mut err = Error::new(d.name.span(), format!("scope `{}` is declared twice", d.name));
@@ -62,6 +76,13 @@ pub fn generate(program: Program) -> Result<TokenStream> {
             Item::ScopeBlock(b) => blocks.push(b),
         }
     }
+    let types = Types::new(&structs.iter().collect::<Vec<_>>(), &enumerations.iter().collect::<Vec<_>>())?;
+    for s in &structs {
+        out.extend(structure(s));
+    }
+    for e in &enumerations {
+        out.extend(enums::enumeration(e, rust_type, docs_attr(&e.docs)));
+    }
     for block in &blocks {
         if !decls.iter().any(|d| d.name == block.name) {
             return Err(Error::new(block.name.span(), format!("scope `{}` is not declared", block.name)));
@@ -69,7 +90,7 @@ pub fn generate(program: Program) -> Result<TokenStream> {
     }
     for decl in &decls {
         let mine: Vec<&ScopeBlock> = blocks.iter().filter(|b| b.name == decl.name).collect();
-        out.extend(scope(decl, &mine)?);
+        out.extend(scope(decl, &mine, &types)?);
     }
     Ok(out)
 }
@@ -94,9 +115,10 @@ struct Located<'a> {
     law: String,
 }
 
-fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock]) -> Result<TokenStream> {
+fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types) -> Result<TokenStream> {
     let rt = rt();
     let vars: HashMap<String, &ScopeVar> = decl.vars.iter().map(|v| (v.name.to_string(), v)).collect();
+    let cx = Cx { vars: &vars, types };
 
     // Definitions grouped by variable, in source order.
     let mut by_var: BTreeMap<String, Vec<Located>> = BTreeMap::new();
@@ -190,7 +212,7 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock]) -> Result<TokenStream> {
         let ty = rust_type(&var.ty);
         let defined = match by_var.get(&name_str) {
             Some(defs) => {
-                let mut tree = definition_tree(&name_str, defs, &vars)?;
+                let mut tree = definition_tree(&name_str, defs, &cx)?;
                 if var.condition {
                     let span = var.name.span();
                     let info = quote_spanned! {span=>
@@ -238,7 +260,7 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock]) -> Result<TokenStream> {
         pub struct #out_name { #(#out_fields,)* }
 
         #fn_docs
-        #[allow(unused_variables, unreachable_code, clippy::redundant_clone, clippy::diverging_sub_expression)]
+        #[allow(unused_variables, unreachable_code, unreachable_patterns, clippy::redundant_clone, clippy::diverging_sub_expression)]
         pub fn #fn_name(input: &#in_name) -> ::core::result::Result<#out_name, #rt::Error> {
             #(#input_bindings)*
             #(#computations)*
@@ -321,7 +343,7 @@ fn group_of(l: &Located) -> GroupId {
 
 /// The `Group` tree for one variable, after checking its labels and exceptions
 /// the way Catala does.
-fn definition_tree(variable: &str, defs: &[Located], vars: &HashMap<String, &ScopeVar>) -> Result<TokenStream> {
+fn definition_tree(variable: &str, defs: &[Located], cx: &Cx) -> Result<TokenStream> {
     let rt = rt();
 
     // Groups in order of first appearance, with their definitions and parent.
@@ -417,11 +439,11 @@ fn definition_tree(variable: &str, defs: &[Located], vars: &HashMap<String, &Sco
         let info = quote_spanned! {l.def.span=>
             #rt::SourceInfo { label: #label, law: #law, file: file!(), line: line!() }
         };
-        let consequence = expr(&l.def.consequence, vars)?;
+        let consequence = expr(&l.def.consequence, cx, &[])?;
         let key = consequence.to_string();
         Ok(match &l.def.condition {
             Some(condition) => {
-                let condition = expr(condition, vars)?;
+                let condition = expr(condition, cx, &[])?;
                 quote!(#rt::Definition::new(#info, #key, || ::core::result::Result::Ok(#condition), || ::core::result::Result::Ok(#consequence)))
             }
             None => quote!(#rt::Definition::always(#info, #key, || ::core::result::Result::Ok(#consequence))),
@@ -458,7 +480,7 @@ fn definition_tree(variable: &str, defs: &[Located], vars: &HashMap<String, &Sco
     })
 }
 
-fn expr(e: &Expr, vars: &HashMap<String, &ScopeVar>) -> Result<TokenStream> {
+fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
     let rt = rt();
     Ok(match e {
         Expr::Integer(text, span) => quote_spanned!(*span=> #rt::lit::integer(#text)),
@@ -468,27 +490,27 @@ fn expr(e: &Expr, vars: &HashMap<String, &ScopeVar>) -> Result<TokenStream> {
         Expr::Bool(b, span) => quote_spanned!(*span=> #b),
         Expr::Var(_) | Expr::Field(..) if path(e).is_some() => {
             let (root, fields) = path(e).unwrap();
-            if !vars.contains_key(&root.to_string()) {
+            if !locals.iter().any(|l| l.name == *root) && !cx.vars.contains_key(&root.to_string()) {
                 return Err(Error::new(root.span(), format!("unknown variable `{root}`")));
             }
             quote!(#root #(.#fields)* .clone())
         }
         Expr::Var(_) => unreachable!(),
         Expr::Field(base, field) => {
-            let base = expr(base, vars)?;
+            let base = expr(base, cx, locals)?;
             quote!((#base).#field)
         }
         Expr::Neg(inner, span) => {
-            let inner = expr(inner, vars)?;
+            let inner = expr(inner, cx, locals)?;
             quote_spanned!(*span=> (-&(#inner)))
         }
         Expr::Not(inner, span) => {
-            let inner = expr(inner, vars)?;
+            let inner = expr(inner, cx, locals)?;
             quote_spanned!(*span=> (!(#inner)))
         }
         Expr::Binary(op, a, b, span) => {
-            let a = expr(a, vars)?;
-            let b = expr(b, vars)?;
+            let a = expr(a, cx, locals)?;
+            let b = expr(b, cx, locals)?;
             match op {
                 BinOp::Add => quote_spanned!(*span=> (&(#a) + &(#b))),
                 BinOp::Sub => quote_spanned!(*span=> (&(#a) - &(#b))),
@@ -505,11 +527,84 @@ fn expr(e: &Expr, vars: &HashMap<String, &ScopeVar>) -> Result<TokenStream> {
             }
         }
         Expr::If(c, a, b) => {
-            let c = expr(c, vars)?;
-            let a = expr(a, vars)?;
-            let b = expr(b, vars)?;
+            let c = expr(c, cx, locals)?;
+            let a = expr(a, cx, locals)?;
+            let b = expr(b, cx, locals)?;
             quote!((if #c { #a } else { #b }))
         }
+        Expr::Tuple(items, span) => {
+            let items = items.iter().map(|e| expr(e, cx, locals)).collect::<Result<Vec<_>>>()?;
+            quote_spanned!(*span=> (#(#items),*))
+        }
+        Expr::TupleIndex(base, index, span) => {
+            let base = expr(base, cx, locals)?;
+            let index = syn::Index { index: (*index - 1) as u32, span: *span };
+            quote!((#base).#index)
+        }
+        Expr::Constructor(c, content) => {
+            let (decl, index) = cx.types.resolve(c)?;
+            let enumeration = &decl.name;
+            let (case, payload) = &decl.cases[index];
+            let case = Ident::new(&case.to_string(), c.case.span());
+            match (content, payload) {
+                (None, None) => quote!(#enumeration::#case),
+                (Some(content), Some(_)) => {
+                    let content = expr(content, cx, locals)?;
+                    quote!(#enumeration::#case(#content))
+                }
+                (Some(_), None) => {
+                    return Err(Error::new(c.case.span(), format!("the constructor {case} of {enumeration} has no content")))
+                }
+                (None, Some(ty)) => {
+                    return Err(Error::new(
+                        c.case.span(),
+                        format!("the constructor {case} of {enumeration} needs content of type {ty}: `{case} content ...`"),
+                    ))
+                }
+            }
+        }
+        Expr::Match(scrutinee, arms, span) => {
+            let checked = enums::check_match(cx.types, arms, *span)?;
+            let ty = cx.types.static_type(scrutinee, cx.vars, locals);
+            enums::check_scrutinee(ty, checked.enumeration, scrutinee_span(scrutinee).unwrap_or(*span))?;
+            let scrutinee = expr(scrutinee, cx, locals)?;
+            let mut out = Vec::new();
+            for (arm, alternatives) in arms.iter().zip(&checked.arms) {
+                if alternatives.is_empty() {
+                    let body = expr(&arm.body, cx, locals)?;
+                    out.push(quote!(_ => #body));
+                    continue;
+                }
+                let mut inner = locals.to_vec();
+                inner.extend(alternatives[0].locals.iter().cloned());
+                let body = expr(&arm.body, cx, &inner)?;
+                let units = alternatives[0].unit_bindings();
+                let patterns = alternatives.iter().map(|a| a.tokens());
+                out.push(quote!(#(#patterns)|* => { #units #body }));
+            }
+            quote!((match #scrutinee { #(#out,)* }))
+        }
+        Expr::TestPattern(scrutinee, patterns, condition, span) => {
+            let alternatives = enums::resolve_alternatives(cx.types, patterns, None)?;
+            let ty = cx.types.static_type(scrutinee, cx.vars, locals);
+            enums::check_scrutinee(ty, alternatives[0].decl, scrutinee_span(scrutinee).unwrap_or(*span))?;
+            let scrutinee = expr(scrutinee, cx, locals)?;
+            let then = match condition {
+                Some(condition) => {
+                    let mut inner = locals.to_vec();
+                    inner.extend(alternatives[0].locals.iter().cloned());
+                    let units = alternatives[0].unit_bindings();
+                    let condition = expr(condition, cx, &inner)?;
+                    quote!({ #units #condition })
+                }
+                None => quote!(true),
+            };
+            let patterns = alternatives.iter().map(|a| a.tokens());
+            quote!((match #scrutinee { #(#patterns)|* => #then, _ => false }))
+        }
+        Expr::Impossible(span) => quote_spanned! {*span=>
+            return ::core::result::Result::Err(#rt::Error::Impossible { file: file!(), line: line!() })
+        },
     })
 }
 
@@ -522,6 +617,16 @@ fn path(e: &Expr) -> Option<(&Ident, Vec<&Ident>)> {
             fields.push(field);
             Some((root, fields))
         }
+        _ => None,
+    }
+}
+
+/// Where to report a type error about an expression, when it has a span of its own.
+fn scrutinee_span(e: &Expr) -> Option<proc_macro2::Span> {
+    match e {
+        Expr::Var(name) => Some(name.span()),
+        Expr::Field(_, field) => Some(field.span()),
+        Expr::Constructor(c, _) => Some(c.case.span()),
         _ => None,
     }
 }

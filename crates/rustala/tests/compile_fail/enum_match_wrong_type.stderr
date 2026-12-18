@@ -1,0 +1,5 @@
+error: Incompatible types: got E, expected F
+  --> tests/compile_fail/enum_match_wrong_type.rs:15:31
+   |
+15 |     definition y equals match e with pattern
+   |                               ^

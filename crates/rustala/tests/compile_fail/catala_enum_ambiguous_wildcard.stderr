@@ -1,0 +1,5 @@
+error: Couldn't infer the enumeration name from lonely wildcard (wildcard cannot be used as single match case).
+  --> tests/compile_fail/catala_enum_ambiguous_wildcard.rs:15:7
+   |
+15 |       -- anything : 31
+   |       ^

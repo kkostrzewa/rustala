@@ -1,0 +1,11 @@
+error: The constructor A has been matched twice.
+  --> tests/compile_fail/catala_enum_or_pattern_duplicate_case.rs:16:20
+   |
+16 |       -- A or B or A: 1
+   |                    ^
+
+error: first seen here
+  --> tests/compile_fail/catala_enum_or_pattern_duplicate_case.rs:16:10
+   |
+16 |       -- A or B or A: 1
+   |          ^

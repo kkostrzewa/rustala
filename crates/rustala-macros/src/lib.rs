@@ -13,6 +13,7 @@
 
 mod ast;
 mod codegen;
+mod enums;
 mod parse;
 
 use proc_macro::TokenStream;

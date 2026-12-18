@@ -51,6 +51,9 @@ pub enum Error {
     },
     /// No definition of the variable applied.
     NoDefinitionApplies { variable: &'static str },
+    /// Evaluation reached `impossible`, for example a `match` case the law
+    /// says cannot happen.
+    Impossible { file: &'static str, line: u32 },
 }
 
 impl fmt::Display for Error {
@@ -66,6 +69,7 @@ impl fmt::Display for Error {
             Error::NoDefinitionApplies { variable } => {
                 write!(f, "no definition of `{variable}` applies")
             }
+            Error::Impossible { file, line } => write!(f, "\"impossible\" computation reached ({file}:{line})"),
         }
     }
 }

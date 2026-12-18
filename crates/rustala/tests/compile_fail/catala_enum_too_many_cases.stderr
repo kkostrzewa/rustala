@@ -1,0 +1,5 @@
+error: This case matches a constructor of enumeration F but previous cases were matching constructors of enumeration E.
+  --> tests/compile_fail/catala_enum_too_many_cases.rs:23:10
+   |
+23 |       -- Case4 : true
+   |          ^^^^^

@@ -1,0 +1,5 @@
+error: The constructor Case3 of enum E is missing from this pattern matching
+  --> tests/compile_fail/catala_enum_missing_case.rs:14:27
+   |
+14 |     definition out equals match e with pattern
+   |                           ^^^^^

@@ -1,8 +1,8 @@
 //! Catala's own tests of exceptions and default logic, ported to Rustala.
 //!
 //! Source: https://github.com/CatalaLang/catala (Apache-2.0), commit
-//! a7142e887b2e3d72ea75768249263248944abc54, folders `tests/exception` and
-//! `tests/default`. Each module names the file it ports.
+//! a7142e887b2e3d72ea75768249263248944abc54, folders `tests/exception`,
+//! `tests/default` and `tests/enum`. Each module names the file it ports.
 //!
 //! Assertions marked "Catala:" check the result recorded in that file's
 //! `catala test-scope` output. Assertions marked "derived:" check inputs the
@@ -15,7 +15,7 @@
 //! running are in `compile_fail/catala_*.rs`.
 
 use rustala::runtime::Error;
-use rustala::{rustala, Decimal, Money};
+use rustala::{rustala, Decimal, Integer, Money};
 
 fn conflict_lines(err: Error) -> Vec<u32> {
     match err {
@@ -567,5 +567,425 @@ mod multi_same_result {
         assert_eq!(taux_for(2).unwrap(), pct(30));
         assert_eq!(taux_for(3).unwrap(), pct(40));
         assert_eq!(taux_for(7).unwrap(), pct(40));
+    }
+}
+
+/// tests/enum/good/simple.catala_en
+mod enum_simple {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- Case1 content integer
+        -- Case2
+
+      declaration scope A:
+        context output x content E
+        context output y content integer
+
+      scope A:
+        definition x equals Case1 content 2
+        definition y equals match x with pattern
+          -- Case1 content i : 42
+          -- Case2 : 43
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, y: None }).unwrap();
+        assert_eq!(out.x, E::Case1(2.into()));
+        assert_eq!(out.y, 42.into());
+    }
+
+    #[test]
+    fn derived() {
+        assert_eq!(a(&AIn { x: Some(E::Case2), y: None }).unwrap().y, 43.into());
+    }
+}
+
+/// tests/enum/good/disambiguated_cases.catala_en
+mod enum_disambiguated_cases {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- Case1
+
+      declaration enumeration F:
+        -- Case1 content integer
+        -- Case2
+
+      declaration scope A:
+        context output e content E
+        context output f content F
+        context output x content integer
+
+      scope A:
+        definition e equals E.Case1
+        definition f equals F.Case1 content 2
+        definition x equals match f with pattern
+          -- F.Case1 content i : i
+          -- Case2 : 3
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { e: None, f: None, x: None }).unwrap();
+        assert_eq!(out.e, E::Case1);
+        assert_eq!(out.f, F::Case1(2.into()));
+        assert_eq!(out.x, 2.into());
+    }
+}
+
+/// tests/enum/good/quick_pattern_check.catala_en
+mod enum_quick_pattern_check {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- Case1 content integer
+        -- Case2
+
+      declaration scope A:
+        context output x content E
+        context output y content boolean
+        context output z content boolean
+
+      scope A:
+        definition x equals Case1 content 2
+        definition y equals x with pattern Case1
+        definition z equals x with pattern Case2
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, y: None, z: None }).unwrap();
+        assert_eq!(out.x, E::Case1(2.into()));
+        assert!(out.y);
+        assert!(!out.z);
+    }
+}
+
+/// tests/enum/good/wildcard.catala_en
+#[allow(non_camel_case_types)]
+mod enum_wildcard {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- Case1 content integer
+        -- Case2
+        -- Case3
+
+      declaration scope Simple_case:
+        context output x content E
+        context output y content integer
+
+      scope Simple_case:
+        definition x equals Case1 content 2
+        definition y equals match x with pattern
+          -- Case2 : 42
+          -- anything : 31
+
+      declaration scope Simple_case_2:
+        context output x content E
+        context output y content integer
+
+      scope Simple_case_2:
+        definition x equals Case3
+        definition y equals match x with pattern
+          -- Case2 : 42
+          -- Case1 content i : i
+          -- anything : 31
+    }
+
+    #[test]
+    fn catala() {
+        let out = simple_case(&Simple_caseIn { x: None, y: None }).unwrap();
+        assert_eq!((out.x, out.y), (E::Case1(2.into()), 31.into()));
+        let out = simple_case_2(&Simple_case_2In { x: None, y: None }).unwrap();
+        assert_eq!((out.x, out.y), (E::Case3, 31.into()));
+    }
+
+    #[test]
+    fn derived() {
+        let y = |x| simple_case_2(&Simple_case_2In { x: Some(x), y: None }).unwrap().y;
+        assert_eq!(y(E::Case1(7.into())), 7.into());
+        assert_eq!(y(E::Case2), 42.into());
+    }
+}
+
+/// tests/enum/bad/useless_wildcard.catala_en: an unreachable wildcard is
+/// only a warning in Catala (Rustala does not warn), and the program runs.
+mod enum_useless_wildcard {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- Case1
+        -- Case2
+
+      declaration scope A:
+        context output x content E
+        context output y content integer
+
+      scope A:
+        definition x equals Case1
+        definition y equals match x with pattern
+          -- Case1 : 42
+          -- Case2 : 42
+          -- anything : 31
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, y: None }).unwrap();
+        assert_eq!((out.x, out.y), (E::Case1, 42.into()));
+    }
+}
+
+/// tests/enum/good/impossible.catala_en
+mod enum_impossible {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- Case1 content integer
+        -- Case2
+
+      declaration scope A:
+        context output x content E
+        context output y content integer
+
+      scope A:
+        definition x equals Case1 content 2
+        definition y equals match x with pattern
+          -- Case1 content i : 42
+          -- Case2 : impossible
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, y: None }).unwrap();
+        assert_eq!((out.x, out.y), (E::Case1(2.into()), 42.into()));
+    }
+}
+
+/// tests/enum/bad/impossible.catala_en: reaching `impossible` is an error at
+/// runtime. Catala's custom `#[error.message = ...]` attribute is left out.
+mod enum_impossible_reached {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- Case1 content integer
+        -- Case2
+
+      declaration scope A:
+        context output x content E
+        context output y content integer
+
+      scope A:
+        definition x equals Case2
+        definition y equals match x with pattern
+          -- Case1 content i : 42
+          -- Case2 : impossible
+    }
+
+    #[test]
+    fn catala() {
+        let source: Vec<&str> = include_str!("catala_conformance.rs").lines().collect();
+        match a(&AIn { x: None, y: None }) {
+            Err(Error::Impossible { line, .. }) => {
+                assert_eq!(source[line as usize - 1].trim(), "-- Case2 : impossible")
+            }
+            other => panic!("expected an impossible error, got {other:?}"),
+        }
+    }
+}
+
+/// tests/enum/good/match_params.catala_en, scope `S`. Catala's `integer of`
+/// conversion is not supported yet, so the arms add values of one type only;
+/// the binding forms (one variable, a tuple of variables, the whole tuple
+/// and `t.N`) are the ones Catala's test uses.
+mod enum_match_params {
+    use super::*;
+    rustala! {
+      declaration enumeration Bob:
+        -- Zero
+        -- One content integer
+        -- Two content (money, integer)
+        -- Three content (decimal, money, integer)
+
+      declaration scope S:
+        context output param content Bob
+        output o1 content integer
+        output o2 content integer
+        output o3 content money
+
+      scope S:
+        definition param equals Three content (12.12, $12.12, 12)
+        definition o1 equals
+          match param with pattern
+          -- Zero: 0
+          -- One content x: x
+          -- Two content (a, x): x
+          -- Three content (a, b, x): x
+        definition o2 equals
+          match param with pattern
+          -- Zero: 0
+          -- One content x: x
+          -- Two content t2: t2.2
+          -- Three content t3: t3.3 + t3.3
+        definition o3 equals
+          match param with pattern
+          -- Two content (m, i): m
+          -- Three content (d, m, i): m * d
+          -- anything: $0
+    }
+
+    fn run(param: Option<Bob>) -> SOut {
+        s(&SIn { param }).unwrap()
+    }
+
+    #[test]
+    fn derived() {
+        let out = run(None);
+        assert_eq!(out.param, Bob::Three(("12.12".parse().unwrap(), Money::from_cents(1212), 12.into())));
+        assert_eq!((out.o1, out.o2), (12.into(), 24.into()));
+        // $12.12 * 12.12 = $146.8944, rounded to the cent.
+        assert_eq!(out.o3, Money::from_cents(14689));
+        let out = run(Some(Bob::Two((Money::from_cents(500), 6.into()))));
+        assert_eq!((out.o1, out.o2, out.o3), (6.into(), 6.into(), Money::from_cents(500)));
+        let out = run(Some(Bob::Zero));
+        assert_eq!((out.o1, out.o2, out.o3), (0.into(), 0.into(), Money::from_cents(0)));
+    }
+}
+
+/// tests/enum/good/match_params.catala_en, scope `S2`: `with pattern`, with
+/// and without bindings, and `and` conditions that read the bindings.
+/// Catala builds a list; Rustala has no lists, so each element is an output.
+mod enum_match_params_test_pattern {
+    use super::*;
+    rustala! {
+      declaration enumeration Bob:
+        -- Zero
+        -- One content integer
+        -- Two content (money, integer)
+        -- Three content (decimal, money, integer)
+
+      declaration scope S2:
+        internal param content Bob
+        output o1 content boolean
+        output o2 content boolean
+        output o3 content boolean
+        output o4 content boolean
+        output o5 content boolean
+        output o6 content boolean
+        output o7 content boolean
+        output o8 content boolean
+
+      scope S2:
+        definition param equals Three content (12.12, $12.12, 12)
+        definition o1 equals param with pattern One
+        definition o2 equals param with pattern Three
+        definition o3 equals param with pattern One content x
+        definition o4 equals param with pattern Three content t
+        definition o5 equals param with pattern Three content t and t = (12.12, $12.12, 12)
+        definition o6 equals param with pattern Three content (x, y, z) and x = 44.44
+        definition o7 equals param with pattern Three content (x, y, z) and y = $12.12
+        definition o8 equals param with pattern Three content (x, y, z) and y = $12.12 and x = 12.12
+    }
+
+    #[test]
+    fn catala() {
+        let o = s2(&S2In {}).unwrap();
+        assert_eq!(
+            [o.o1, o.o2, o.o3, o.o4, o.o5, o.o6, o.o7, o.o8],
+            [false, true, false, true, true, false, true, true]
+        );
+    }
+}
+
+/// tests/enum/good/or_pattern.catala_en. Catala maps each pattern over a list
+/// of values; Rustala has no lists, so the scope takes one value at a time.
+mod enum_or_pattern {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- A content integer
+        -- B content integer
+        -- C content (integer, money)
+        -- D content (money, integer)
+        -- F
+        -- G
+
+      declaration scope S:
+        input v content E
+        output no_binding content integer
+        output swapped_binding content integer
+        output swapped_money content money
+        output with_wildcard content integer
+        output pattern_test content boolean
+
+      scope S:
+        definition no_binding equals
+          match v with pattern
+          -- A or B: 1
+          -- C or D or F: 2
+          -- G: 3
+        definition swapped_binding equals
+          match v with pattern
+          -- C content (x, y) or D content (y, x): x * 10
+          -- A content x or B content x: x
+          -- F or G: 0
+        definition swapped_money equals
+          match v with pattern
+          -- C content (x, y) or D content (y, x): y
+          -- anything: $0
+        definition with_wildcard equals
+          match v with pattern
+          -- A or B: 1
+          -- anything: 0
+        definition pattern_test equals
+          v with pattern (A content x or B content x) and x > 1
+    }
+
+    #[test]
+    fn catala() {
+        let m = |units: i64| Money::from_units(units);
+        let values = [E::A(1.into()), E::B(2.into()), E::C((3.into(), m(4))), E::D((m(5), 6.into())), E::F, E::G];
+        let outs: Vec<SOut> = values.into_iter().map(|v| s(&SIn { v }).unwrap()).collect();
+        let col = |f: fn(&SOut) -> Integer| outs.iter().map(f).collect::<Vec<_>>();
+        let ints = |xs: [i64; 6]| xs.map(Integer::from).to_vec();
+        assert_eq!(col(|o| o.no_binding.clone()), ints([1, 1, 2, 2, 2, 3]));
+        assert_eq!(col(|o| o.with_wildcard.clone()), ints([1, 1, 0, 0, 0, 0]));
+        assert_eq!(outs.iter().map(|o| o.pattern_test).collect::<Vec<_>>(), [false, true, false, false, false, false]);
+        // Catala computes `x * 10 + integer of y`: [1; 2; 34; 65; 0; 0]. Rustala
+        // has no `integer of` yet, so the integer and money parts are separate
+        // outputs.
+        assert_eq!(col(|o| o.swapped_binding.clone()), ints([1, 2, 30, 60, 0, 0]));
+        assert_eq!(outs.iter().map(|o| o.swapped_money.clone()).collect::<Vec<_>>(), [0, 0, 4, 5, 0, 0].map(m));
+    }
+}
+
+/// Not from Catala's test folders, derived from its desugaring
+/// (`compiler/desugared/from_surface.ml`): a pattern may bind the content of
+/// a case that has none, and gets the unit value. Rustala must accept it.
+mod enum_bind_unit_content {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- Case1 content integer
+        -- Case2
+        -- Case3
+
+      declaration scope A:
+        input e content E
+        output y content integer
+
+      scope A:
+        definition y equals match e with pattern
+          -- Case1 content i : i
+          -- Case2 content x or Case3 content x : 0
+    }
+
+    #[test]
+    fn derived() {
+        assert_eq!(a(&AIn { e: E::Case1(5.into()) }).unwrap().y, 5.into());
+        assert_eq!(a(&AIn { e: E::Case3 }).unwrap().y, 0.into());
     }
 }
