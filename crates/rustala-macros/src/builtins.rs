@@ -1,11 +1,34 @@
 //! The functions of Catala's standard library that `rustala!` knows: those of
-//! the `Date` and `Duration` modules that need no lists or named months.
-//! The runtime implements them in `rustala_runtime::stdlib`.
+//! the `Date` and `Duration` modules that need no named months, the `sum`
+//! of `Integer`, `Decimal`, `Money` and `Duration`, and the functions of
+//! `List` that need no `optional`. The runtime implements them in
+//! `rustala_runtime::stdlib`.
 
 use crate::ast::Type;
 
-/// The parameter types and result type of `Module.name`.
-pub fn signature(module: &str, name: &str) -> Option<(Vec<Type>, Type)> {
+/// The number of parameters of `Module.name`, and its result type when it
+/// does not depend on the arguments' types.
+pub fn signature(module: &str, name: &str) -> Option<(usize, Option<Type>)> {
+    use Type::{Decimal, Integer, Money};
+    let list = |t: Type| Type::List(Box::new(t));
+    let polymorphic = match (module, name) {
+        ("Integer", "sum") => Some((1, Some(Integer))),
+        ("Decimal", "sum") => Some((1, Some(Decimal))),
+        ("Money", "sum") => Some((1, Some(Money))),
+        ("Duration", "sum") => Some((1, Some(Type::Duration))),
+        ("List", "sequence") => Some((2, Some(list(Integer)))),
+        ("List", "reverse" | "remove_first_element" | "remove_last_element") => Some((1, None)),
+        ("List", "remove_nth_element") => Some((2, None)),
+        _ => None,
+    };
+    if polymorphic.is_some() {
+        return polymorphic;
+    }
+    let (params, result) = typed_signature(module, name)?;
+    Some((params.len(), Some(result)))
+}
+
+fn typed_signature(module: &str, name: &str) -> Option<(Vec<Type>, Type)> {
     use Type::{Boolean, Date, Duration, Integer};
     let (params, result) = match (module, name) {
         ("Date", "of_year_month_day") => (vec![Integer, Integer, Integer], Date),
@@ -31,5 +54,5 @@ pub fn signature(module: &str, name: &str) -> Option<(Vec<Type>, Type)> {
 
 /// The modules of the standard library, which `Module.name` can name.
 pub fn is_module(name: &str) -> bool {
-    matches!(name, "Date" | "Duration")
+    matches!(name, "Date" | "Duration" | "Integer" | "Decimal" | "Money" | "List")
 }

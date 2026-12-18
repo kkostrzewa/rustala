@@ -49,6 +49,8 @@ pub enum Type {
     Duration,
     Named(Ident),
     Tuple(Vec<Type>),
+    /// `list of T`.
+    List(Box<Type>),
     /// `content R depends on x content A, y content B`: the parameters with
     /// their names, and the result.
     Function(Vec<(Ident, Type)>, Box<Type>),
@@ -75,6 +77,7 @@ impl PartialEq for Type {
             | (Type::Duration, Type::Duration) => true,
             (Type::Named(a), Type::Named(b)) => a == b,
             (Type::Tuple(a), Type::Tuple(b)) => a == b,
+            (Type::List(a), Type::List(b)) => a == b,
             (Type::Function(a, r), Type::Function(b, s)) => {
                 r == s && a.len() == b.len() && a.iter().zip(b).all(|((_, x), (_, y))| x == y)
             }
@@ -93,6 +96,7 @@ impl std::fmt::Display for Type {
             Type::Date => write!(f, "date"),
             Type::Duration => write!(f, "duration"),
             Type::Named(name) => write!(f, "{name}"),
+            Type::List(t) => write!(f, "list of {t}"),
             Type::Tuple(types) if types.is_empty() => write!(f, "unit"),
             Type::Tuple(types) => {
                 let types: Vec<String> = types.iter().map(|t| t.to_string()).collect();
@@ -274,8 +278,12 @@ pub enum Expr {
     Impossible(Span, Option<String>),
     /// `assertion check in body`: an error if `check` is false, otherwise `body`.
     Assert(Box<Assertion>, Box<Expr>),
-    /// `let x equals e in body`.
-    Let(Ident, Box<Expr>, Box<Expr>),
+    /// `let x equals e in body`, or `let (x, y) equals e in body`.
+    Let(Binder, Box<Expr>, Box<Expr>),
+    /// `[a; b; c]`.
+    List(Vec<Expr>, Span),
+    /// A list operation.
+    ListOp(Box<ListOp>, Span),
     /// `Name { -- field: e ... }`: a structure, or the result of a scope.
     StructLit(Ident, Vec<(Ident, Expr)>),
     /// `output of Scope [with { -- x: e ... }]`. The span covers `output of Scope`.
@@ -284,6 +292,61 @@ pub enum Expr {
     Call(Box<Expr>, Vec<Expr>, Span),
     /// `decimal of e`.
     DecimalOf(Box<Expr>, Span),
+}
+
+/// A name bound by `let` or by `x among l`: `x`, or `(x, y)` for a tuple.
+#[derive(Clone)]
+pub enum Binder {
+    One(Ident),
+    Tuple(Vec<Ident>),
+}
+
+impl Binder {
+    pub fn names(&self) -> Vec<&Ident> {
+        match self {
+            Binder::One(name) => vec![name],
+            Binder::Tuple(names) => names.iter().collect(),
+        }
+    }
+}
+
+/// `x among l`, `(x, y) among l` (each element a pair) or
+/// `(x, y) among (l1, l2)` (the lists taken side by side).
+pub struct Among {
+    pub binder: Binder,
+    /// One list, or several written as a tuple to be zipped.
+    pub lists: Vec<Expr>,
+    /// Span of the list expression, for the error of lists of different lengths.
+    pub span: Span,
+}
+
+/// Catala's list operations.
+pub enum ListOp {
+    /// `l1 ++ l2`.
+    Concat(Expr, Expr),
+    /// `l contains e`.
+    Contains(Expr, Expr),
+    /// `exists x among l such that p`.
+    Exists(Among, Expr),
+    /// `for all x among l we have p`.
+    ForAll(Among, Expr),
+    /// `map each x among l [such that p] to e`.
+    Map(Among, Option<Expr>, Expr),
+    /// `list of x among l such that p`.
+    Filter(Among, Expr),
+    /// `combine all x among l in acc initially init with e`.
+    Fold(Among, Binder, Expr, Expr),
+    /// `sum integer of l`, or `Integer.sum of l`: the type summed.
+    Sum(Type, Expr),
+    /// `number of l`.
+    Count(Expr),
+    /// `maximum of l [or if list empty then d]` (`max` true) or `minimum of ...`.
+    Extremum { max: bool, list: Expr, default: Option<Expr> },
+    /// `content of x among l such that w is maximum [or if list empty then d]`.
+    ArgExtremum { max: bool, among: Among, weight: Expr, default: Option<Expr> },
+    /// `sort l in increasing order`, or `sort all x among l in increasing
+    /// order of k1 and then k2`.
+    Sort { among: Among, keys: Option<Vec<Expr>>, descending: bool },
 }
 
 /// A constructor as written: `Case` or `Enum.Case`.
@@ -350,6 +413,8 @@ impl Expr {
             Expr::Field(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) => vec![b],
             Expr::Call(f, args, _) => std::iter::once(f.as_ref()).chain(args).collect(),
             Expr::Binary(_, a, b, _) | Expr::Let(_, a, b) => vec![a, b],
+            Expr::List(items, _) => items.iter().collect(),
+            Expr::ListOp(op, _) => op.children(),
             Expr::Assert(a, body) => vec![&a.check, body],
             Expr::If(c, a, b) => vec![c, a, b],
             Expr::Tuple(items, _) => items.iter().collect(),
@@ -404,12 +469,15 @@ impl Expr {
             Expr::StructLit(_, fields) | Expr::ScopeCall(_, fields, _) => {
                 fields.iter().for_each(|(_, e)| e.free_variables(bound, out))
             }
-            Expr::Let(name, value, body) => {
+            Expr::Let(binder, value, body) => {
                 value.free_variables(bound, out);
-                bound.push(name);
+                let n = bound.len();
+                bound.extend(binder.names());
                 body.free_variables(bound, out);
-                bound.pop();
+                bound.truncate(n);
             }
+            Expr::List(items, _) => items.iter().for_each(|e| e.free_variables(bound, out)),
+            Expr::ListOp(op, _) => op.free_variables(bound, out),
             Expr::Constructor(_, content) => {
                 if let Some(content) = content {
                     content.free_variables(bound, out)
@@ -436,6 +504,100 @@ impl Expr {
                     condition.free_variables(bound, out);
                     bound.truncate(n);
                 }
+            }
+        }
+    }
+}
+
+impl ListOp {
+    fn children(&self) -> Vec<&Expr> {
+        fn lists(a: &Among) -> Vec<&Expr> {
+            a.lists.iter().collect()
+        }
+        match self {
+            ListOp::Concat(a, b) | ListOp::Contains(a, b) => vec![a, b],
+            ListOp::Exists(among, p) | ListOp::ForAll(among, p) | ListOp::Filter(among, p) => {
+                let mut v = lists(among);
+                v.push(p);
+                v
+            }
+            ListOp::Map(among, filter, f) => {
+                let mut v = lists(among);
+                v.extend(filter.iter());
+                v.push(f);
+                v
+            }
+            ListOp::Fold(among, _, init, f) => {
+                let mut v = lists(among);
+                v.push(init);
+                v.push(f);
+                v
+            }
+            ListOp::Sum(_, l) | ListOp::Count(l) => vec![l],
+            ListOp::Extremum { list, default, .. } => std::iter::once(list).chain(default.iter()).collect(),
+            ListOp::ArgExtremum { among, weight, default, .. } => {
+                let mut v = lists(among);
+                v.push(weight);
+                v.extend(default.iter());
+                v
+            }
+            ListOp::Sort { among, keys, .. } => {
+                let mut v = lists(among);
+                v.extend(keys.iter().flatten());
+                v
+            }
+        }
+    }
+
+    fn free_variables<'a>(&'a self, bound: &mut Vec<&'a Ident>, out: &mut Vec<&'a Ident>) {
+        // Expressions under a binder see its names.
+        fn under<'a>(names: Vec<&'a Ident>, es: &[&'a Expr], bound: &mut Vec<&'a Ident>, out: &mut Vec<&'a Ident>) {
+            let n = bound.len();
+            bound.extend(names);
+            for e in es {
+                e.free_variables(bound, out);
+            }
+            bound.truncate(n);
+        }
+        let lists = |a: &'a Among, bound: &mut Vec<&'a Ident>, out: &mut Vec<&'a Ident>| {
+            a.lists.iter().for_each(|l| l.free_variables(bound, out))
+        };
+        match self {
+            ListOp::Concat(a, b) | ListOp::Contains(a, b) => {
+                a.free_variables(bound, out);
+                b.free_variables(bound, out);
+            }
+            ListOp::Exists(among, p) | ListOp::ForAll(among, p) | ListOp::Filter(among, p) => {
+                lists(among, bound, out);
+                under(among.binder.names(), &[p], bound, out);
+            }
+            ListOp::Map(among, filter, f) => {
+                lists(among, bound, out);
+                let mut es: Vec<&Expr> = filter.iter().collect();
+                es.push(f);
+                under(among.binder.names(), &es, bound, out);
+            }
+            ListOp::Fold(among, acc, init, f) => {
+                lists(among, bound, out);
+                init.free_variables(bound, out);
+                let mut names = among.binder.names();
+                names.extend(acc.names());
+                under(names, &[f], bound, out);
+            }
+            ListOp::Sum(_, l) | ListOp::Count(l) => l.free_variables(bound, out),
+            ListOp::Extremum { list, default, .. } => {
+                list.free_variables(bound, out);
+                default.iter().for_each(|d| d.free_variables(bound, out));
+            }
+            ListOp::ArgExtremum { among, weight, default, .. } => {
+                lists(among, bound, out);
+                under(among.binder.names(), &[weight], bound, out);
+                default.iter().for_each(|d| d.free_variables(bound, out));
+            }
+            ListOp::Sort { among, keys, .. } => {
+                lists(among, bound, out);
+                let keys: Vec<&Expr> = keys.iter().flatten().collect();
+                under(among.binder.names(), &keys, bound, out);
             }
         }
     }

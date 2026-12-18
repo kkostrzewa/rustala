@@ -18,7 +18,31 @@ const KEYWORDS: &[&str] = &[
     "label", "exception", "definition", "rule", "under", "condition", "consequence", "equals", "fulfilled",
     "if", "then", "else", "and", "or", "not", "true", "false", "enumeration", "match", "with", "pattern",
     "anything", "impossible", "let", "in", "of", "depends", "year", "month", "day", "assertion",
+    "contains", "sum", "for", "all", "exists", "among", "combine", "to", "such", "that", "sort",
+    "maximum", "minimum", "is", "initially",
 ];
+
+/// Whether the next identifiers are `words`, as for Catala's tokens of
+/// several words such as `or if list empty` or `map each`.
+fn peek_words(input: ParseStream, words: &[&str]) -> bool {
+    let mut cursor = input.cursor();
+    for word in words {
+        match cursor.ident() {
+            Some((ident, next)) if ident == word => cursor = next,
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn words(input: ParseStream, words: &[&str]) -> Result<Span> {
+    let mut span = None;
+    for word in words {
+        let s = kw(input, word)?;
+        span.get_or_insert(s);
+    }
+    Ok(span.unwrap())
+}
 
 fn peek_kw(input: ParseStream, kw: &str) -> bool {
     input.cursor().ident().is_some_and(|(ident, _)| ident == kw)
@@ -139,6 +163,10 @@ fn parse_type(input: ParseStream) -> Result<Type> {
             return Err(content.error("expected `,` or `)`"));
         }
         return Ok(if types.len() == 1 { types.pop().unwrap() } else { Type::Tuple(types) });
+    }
+    if peek_words(input, &["list", "of"]) {
+        words(input, &["list", "of"])?;
+        return Ok(Type::List(Box::new(parse_type(input)?)));
     }
     let ident = name(input, "a type")?;
     Ok(match ident.to_string().as_str() {
@@ -528,7 +556,7 @@ fn parse_expr(input: ParseStream) -> Result<Expr> {
     }
     if peek_kw(input, "let") {
         kw(input, "let")?;
-        let local = name(input, "a variable name")?;
+        let local = parse_binder(input)?;
         kw(input, "equals")?;
         let value = parse_expr(input)?;
         kw(input, "in")?;
@@ -540,7 +568,7 @@ fn parse_expr(input: ParseStream) -> Result<Expr> {
 
 fn parse_or(input: ParseStream) -> Result<Expr> {
     let mut left = parse_and(input)?;
-    while peek_kw(input, "or") {
+    while peek_kw(input, "or") && !peek_words(input, &["or", "if", "list", "empty"]) {
         let span = kw(input, "or")?;
         left = Expr::Binary(BinOp::Or, Box::new(left), Box::new(parse_and(input)?), span);
     }
@@ -549,7 +577,7 @@ fn parse_or(input: ParseStream) -> Result<Expr> {
 
 fn parse_and(input: ParseStream) -> Result<Expr> {
     let mut left = parse_and_operand(input)?;
-    while peek_kw(input, "and") {
+    while peek_kw(input, "and") && !peek_words(input, &["and", "then"]) {
         let span = kw(input, "and")?;
         left = Expr::Binary(BinOp::And, Box::new(left), Box::new(parse_and_operand(input)?), span);
     }
@@ -561,7 +589,7 @@ fn parse_and(input: ParseStream) -> Result<Expr> {
 fn parse_and_operand(input: ParseStream) -> Result<Expr> {
     let mut operand = parse_not(input)?;
     if let Expr::TestPattern(_, patterns, condition @ None, _) = &mut operand {
-        if patterns.iter().any(|p| !p.binding.names().is_empty()) && peek_kw(input, "and") {
+        if patterns.iter().any(|p| !p.binding.names().is_empty()) && peek_kw(input, "and") && !peek_words(input, &["and", "then"]) {
             kw(input, "and")?;
             *condition = Some(Box::new(parse_and(input)?));
         }
@@ -611,6 +639,13 @@ fn parse_additive(input: ParseStream) -> Result<Expr> {
     let mut left = parse_multiplicative(input)?;
     loop {
         let span = input.span();
+        if peek_concat(input) {
+            input.parse::<Token![+]>()?;
+            input.parse::<Token![+]>()?;
+            let right = parse_multiplicative(input)?;
+            left = Expr::ListOp(Box::new(ListOp::Concat(left, right)), span);
+            continue;
+        }
         let op = if input.peek(Token![+]) {
             input.parse::<Token![+]>()?;
             BinOp::Add
@@ -622,6 +657,14 @@ fn parse_additive(input: ParseStream) -> Result<Expr> {
         };
         left = Expr::Binary(op, Box::new(left), Box::new(parse_multiplicative(input)?), span);
     }
+}
+
+/// `++`, which Rust sees as two `+`.
+fn peek_concat(input: ParseStream) -> bool {
+    let Some((first, rest)) = input.cursor().punct() else { return false };
+    first.as_char() == '+'
+        && first.spacing() == proc_macro2::Spacing::Joint
+        && rest.punct().is_some_and(|(second, _)| second.as_char() == '+')
 }
 
 fn parse_multiplicative(input: ParseStream) -> Result<Expr> {
@@ -700,6 +743,11 @@ fn parse_unary(input: ParseStream) -> Result<Expr> {
         }
         expr = Expr::Call(Box::new(expr), args, span);
     }
+    while peek_kw(input, "contains") {
+        let span = kw(input, "contains")?;
+        let element = parse_unary(input)?;
+        expr = Expr::ListOp(Box::new(ListOp::Contains(expr, element)), span);
+    }
     Ok(expr)
 }
 
@@ -717,6 +765,23 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
             return Err(content.error("unexpected token in parentheses"));
         }
         return Ok(if items.len() == 1 { items.pop().unwrap() } else { Expr::Tuple(items, span) });
+    }
+    if input.peek(syn::token::Bracket) {
+        let span = input.span();
+        let content;
+        syn::bracketed!(content in input);
+        let mut items = Vec::new();
+        while !content.is_empty() {
+            items.push(parse_expr(&content)?);
+            if content.is_empty() {
+                break;
+            }
+            content.parse::<Token![;]>()?;
+        }
+        return Ok(Expr::List(items, span));
+    }
+    if let Some(e) = parse_list_op(input)? {
+        return Ok(e);
     }
     if peek_kw(input, "match") {
         return parse_match(input);
@@ -807,6 +872,167 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
         return Ok(Expr::Var(name(input, "an expression")?));
     }
     Err(input.error("expected an expression"))
+}
+
+/// `x` or `(x, y)`, as bound by `let` or `among`.
+fn parse_binder(input: ParseStream) -> Result<Binder> {
+    if input.peek(syn::token::Paren) {
+        let content;
+        syn::parenthesized!(content in input);
+        let mut names = vec![name(&content, "a variable name")?];
+        while content.peek(Token![,]) {
+            content.parse::<Token![,]>()?;
+            names.push(name(&content, "a variable name")?);
+        }
+        if !content.is_empty() {
+            return Err(content.error("expected `,` or `)`"));
+        }
+        return Ok(if names.len() == 1 { Binder::One(names.pop().unwrap()) } else { Binder::Tuple(names) });
+    }
+    Ok(Binder::One(name(input, "a variable name")?))
+}
+
+/// `x among l`; `(x, y) among (l1, l2)` takes the lists side by side.
+fn parse_among(input: ParseStream) -> Result<Among> {
+    let binder = parse_binder(input)?;
+    kw(input, "among")?;
+    let span = input.span();
+    let list = parse_expr(input)?;
+    let lists = match list {
+        Expr::Tuple(items, _) => items,
+        other => vec![other],
+    };
+    Ok(Among { binder, lists, span })
+}
+
+/// `or if list empty then d`, the default of an extremum.
+fn parse_list_default(input: ParseStream) -> Result<Option<Expr>> {
+    if !peek_words(input, &["or", "if", "list", "empty"]) {
+        return Ok(None);
+    }
+    words(input, &["or", "if", "list", "empty", "then"])?;
+    Ok(Some(parse_unary(input)?))
+}
+
+/// The list operations that start an expression, or `None`.
+fn parse_list_op(input: ParseStream) -> Result<Option<Expr>> {
+    let op = |op: ListOp, span: Span| Ok(Some(Expr::ListOp(Box::new(op), span)));
+    if peek_kw(input, "exists") {
+        let span = kw(input, "exists")?;
+        let among = parse_among(input)?;
+        words(input, &["such", "that"])?;
+        return op(ListOp::Exists(among, parse_expr(input)?), span);
+    }
+    if peek_words(input, &["for", "all"]) {
+        let span = words(input, &["for", "all"])?;
+        let among = parse_among(input)?;
+        words(input, &["we", "have"])?;
+        return op(ListOp::ForAll(among, parse_expr(input)?), span);
+    }
+    if peek_words(input, &["map", "each"]) {
+        let span = words(input, &["map", "each"])?;
+        let among = parse_among(input)?;
+        let filter = if peek_kw(input, "such") {
+            words(input, &["such", "that"])?;
+            Some(parse_expr(input)?)
+        } else {
+            None
+        };
+        kw(input, "to")?;
+        return op(ListOp::Map(among, filter, parse_expr(input)?), span);
+    }
+    if peek_words(input, &["list", "of"]) {
+        let span = words(input, &["list", "of"])?;
+        let among = parse_among(input)?;
+        words(input, &["such", "that"])?;
+        return op(ListOp::Filter(among, parse_expr(input)?), span);
+    }
+    if peek_words(input, &["combine", "all"]) {
+        let span = words(input, &["combine", "all"])?;
+        let among = parse_among(input)?;
+        kw(input, "in")?;
+        let acc = parse_binder(input)?;
+        kw(input, "initially")?;
+        let init = parse_expr(input)?;
+        kw(input, "with")?;
+        return op(ListOp::Fold(among, acc, init, parse_expr(input)?), span);
+    }
+    if peek_kw(input, "sum") {
+        let span = kw(input, "sum")?;
+        let ty = parse_type(input)?;
+        kw(input, "of")?;
+        return op(ListOp::Sum(ty, parse_unary(input)?), span);
+    }
+    if peek_words(input, &["number", "of"]) {
+        let span = words(input, &["number", "of"])?;
+        return op(ListOp::Count(parse_unary(input)?), span);
+    }
+    if peek_kw(input, "maximum") || peek_kw(input, "minimum") {
+        let max = peek_kw(input, "maximum");
+        let span = Ident::parse_any(input)?.span();
+        kw(input, "of")?;
+        let list = parse_unary(input)?;
+        let default = parse_list_default(input)?;
+        return op(ListOp::Extremum { max, list, default }, span);
+    }
+    if peek_words(input, &["content", "of"]) {
+        let span = words(input, &["content", "of"])?;
+        let among = parse_among(input)?;
+        words(input, &["such", "that"])?;
+        let weight = parse_expr(input)?;
+        if !peek_kw(input, "is") {
+            return Err(syn::Error::new(
+                span,
+                "`content of x among l such that p` returns an `optional`, which Rustala does not support yet; \
+                 `content of x among l such that w is maximum` (or `minimum`) is supported",
+            ));
+        }
+        kw(input, "is")?;
+        let max = if peek_kw(input, "maximum") {
+            true
+        } else if peek_kw(input, "minimum") {
+            false
+        } else {
+            return Err(input.error("expected `maximum` or `minimum`"));
+        };
+        Ident::parse_any(input)?;
+        let default = parse_list_default(input)?;
+        return op(ListOp::ArgExtremum { max, among, weight, default }, span);
+    }
+    if peek_kw(input, "sort") {
+        let span = kw(input, "sort")?;
+        if peek_kw(input, "all") {
+            kw(input, "all")?;
+            let among = parse_among(input)?;
+            let descending = parse_sort_order(input)?;
+            kw(input, "of")?;
+            let mut keys = vec![parse_expr(input)?];
+            while peek_words(input, &["and", "then"]) {
+                words(input, &["and", "then"])?;
+                keys.push(parse_expr(input)?);
+            }
+            return op(ListOp::Sort { among, keys: Some(keys), descending }, span);
+        }
+        let list_span = input.span();
+        let list = parse_expr(input)?;
+        let descending = parse_sort_order(input)?;
+        let among = Among { binder: Binder::One(Ident::new("x", span)), lists: vec![list], span: list_span };
+        return op(ListOp::Sort { among, keys: None, descending }, span);
+    }
+    Ok(None)
+}
+
+/// `in increasing order` or `in decreasing order`: whether it is decreasing.
+fn parse_sort_order(input: ParseStream) -> Result<bool> {
+    if peek_words(input, &["in", "increasing", "order"]) {
+        words(input, &["in", "increasing", "order"])?;
+        Ok(false)
+    } else if peek_words(input, &["in", "decreasing", "order"]) {
+        words(input, &["in", "decreasing", "order"])?;
+        Ok(true)
+    } else {
+        Err(input.error("expected `in increasing order` or `in decreasing order`"))
+    }
 }
 
 /// `|2019-01-31|`. Rust reads it as `|`, `2019`, `-`, `01`, `-`, `31`, `|`.

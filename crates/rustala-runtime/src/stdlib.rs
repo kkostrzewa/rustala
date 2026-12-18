@@ -1,7 +1,8 @@
-//! The parts of Catala's standard library about dates and durations: the
+//! The parts of Catala's standard library that Rustala supports: the
 //! functions of its `Date` and `Duration` modules (`stdlib/date_en.catala_en`
 //! and `stdlib/duration_en.catala_en` in the Catala repository) that need no
-//! lists or named months.
+//! named months, the `sum` of each number type, and the `List` functions
+//! that need no `optional`.
 //!
 //! `rustala!` turns `Date.get_year of d` into `stdlib::date::get_year(&d, site)`.
 //! Every function takes its arguments by reference and the [`Site`] of the
@@ -130,5 +131,93 @@ pub mod duration {
     pub fn positive(d: &Duration, site: Site) -> Result<Duration, Error> {
         let zero = Duration::default();
         Ok(if d.compare(&zero, site)? == Ordering::Greater { *d } else { zero })
+    }
+
+    /// The sum of the list, `0 day` for an empty list.
+    pub fn sum(l: &[Duration], site: Site) -> Result<Duration, Error> {
+        crate::list::sum(l, Duration::default(), site)
+    }
+}
+
+/// `Integer.sum`, from `stdlib/integer_en.catala_en`.
+pub mod integer {
+    use crate::default::Error;
+    use crate::ops::Site;
+    use crate::Integer;
+
+    /// The sum of the list, `0` for an empty list.
+    pub fn sum(l: &[Integer], site: Site) -> Result<Integer, Error> {
+        crate::list::sum(l, Integer::from(0), site)
+    }
+}
+
+/// `Decimal.sum`, from `stdlib/decimal_en.catala_en`.
+pub mod decimal {
+    use crate::default::Error;
+    use crate::ops::Site;
+    use crate::Decimal;
+
+    /// The sum of the list, `0.0` for an empty list.
+    pub fn sum(l: &[Decimal], site: Site) -> Result<Decimal, Error> {
+        crate::list::sum(l, Decimal::percent(0), site)
+    }
+}
+
+/// `Money.sum`, from `stdlib/money_en.catala_en`.
+pub mod money {
+    use crate::default::Error;
+    use crate::ops::Site;
+    use crate::Money;
+
+    /// The sum of the list, `$0` for an empty list.
+    pub fn sum(l: &[Money], site: Site) -> Result<Money, Error> {
+        crate::list::sum(l, Money::from_cents(0), site)
+    }
+}
+
+/// The functions of Catala's `List` module (`stdlib/list_en.catala_en`) that
+/// need no `optional`.
+pub mod list {
+    use num_bigint::BigInt;
+    use num_traits::ToPrimitive;
+
+    use crate::default::Error;
+    use crate::ops::Site;
+    use crate::Integer;
+
+    /// The integers from `begin` to `end`, both included; empty if `end < begin`.
+    pub fn sequence(begin: &Integer, end: &Integer, _: Site) -> Result<Vec<Integer>, Error> {
+        let mut out = Vec::new();
+        let mut i = begin.clone();
+        while &i <= end {
+            out.push(i.clone());
+            i += 1;
+        }
+        Ok(out)
+    }
+
+    /// The list without its element at `index` (from 1); unchanged if the
+    /// index is outside the list.
+    pub fn remove_nth_element<T: Clone>(l: &[T], index: &Integer, _: Site) -> Result<Vec<T>, Error> {
+        let mut out = l.to_vec();
+        if let Some(i) = index.to_usize().filter(|i| (1..=l.len()).contains(i)) {
+            out.remove(i - 1);
+        }
+        Ok(out)
+    }
+
+    /// The list without its first element; an empty list is unchanged.
+    pub fn remove_first_element<T: Clone>(l: &[T], site: Site) -> Result<Vec<T>, Error> {
+        remove_nth_element(l, &BigInt::from(1), site)
+    }
+
+    /// The list without its last element; an empty list is unchanged.
+    pub fn remove_last_element<T: Clone>(l: &[T], site: Site) -> Result<Vec<T>, Error> {
+        remove_nth_element(l, &BigInt::from(l.len()), site)
+    }
+
+    /// The list in reverse order.
+    pub fn reverse<T: Clone>(l: &[T], _: Site) -> Result<Vec<T>, Error> {
+        Ok(l.iter().rev().cloned().collect())
     }
 }

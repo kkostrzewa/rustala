@@ -143,14 +143,81 @@ impl<'a> Types<'a> {
             Expr::Constructor(c, _) => self.resolve(c).ok().map(|(decl, _)| Type::Named(decl.name.clone())),
             Expr::Call(f, ..) if matches!(f.as_ref(), Expr::Builtin(..)) => {
                 let Expr::Builtin(module, name) = f.as_ref() else { unreachable!() };
-                crate::builtins::signature(&module.to_string(), &name.to_string()).map(|(_, result)| result)
+                crate::builtins::signature(&module.to_string(), &name.to_string()).and_then(|(_, result)| result)
             }
             Expr::Call(f, ..) => match self.static_type(f, vars, locals)? {
                 Type::Function(_, result) => Some(*result),
                 _ => None,
             },
             Expr::DecimalOf(..) => Some(Type::Decimal),
+            Expr::StructLit(name, _) | Expr::ScopeCall(name, ..) => Some(Type::Named(name.clone())),
+            Expr::Tuple(items, _) => {
+                items.iter().map(|e| self.static_type(e, vars, locals)).collect::<Option<Vec<_>>>().map(Type::Tuple)
+            }
+            Expr::If(_, a, b) => self.static_type(a, vars, locals).or_else(|| self.static_type(b, vars, locals)),
+            Expr::Not(..) | Expr::TestPattern(..) => Some(Type::Boolean),
+            Expr::Binary(BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::And | BinOp::Or, ..) => {
+                Some(Type::Boolean)
+            }
+            Expr::Assert(_, body) => self.static_type(body, vars, locals),
+            Expr::Let(binder, value, body) => {
+                let mut inner = locals.to_vec();
+                let ty = self.static_type(value, vars, locals);
+                inner.extend(crate::codegen::binder_locals(binder, ty));
+                self.static_type(body, vars, &inner)
+            }
+            Expr::List(items, _) => items.iter().find_map(|e| self.static_type(e, vars, locals)).map(|t| Type::List(Box::new(t))),
+            Expr::ListOp(op, _) => self.list_op_type(op, vars, locals),
             _ => None,
+        }
+    }
+
+    fn list_op_type(&self, op: &ListOp, vars: &HashMap<String, &ScopeVar>, locals: &[Local]) -> Option<Type> {
+        let element = |among: &Among| -> Vec<Local> {
+            crate::codegen::binder_locals(&among.binder, self.among_type(among, vars, locals))
+        };
+        let with = |extra: Vec<Local>| -> Vec<Local> {
+            let mut inner = locals.to_vec();
+            inner.extend(extra);
+            inner
+        };
+        match op {
+            ListOp::Concat(a, b) => self.static_type(a, vars, locals).or_else(|| self.static_type(b, vars, locals)),
+            ListOp::Contains(..) | ListOp::Exists(..) | ListOp::ForAll(..) => Some(Type::Boolean),
+            ListOp::Map(among, _, f) => self.static_type(f, vars, &with(element(among))).map(|t| Type::List(Box::new(t))),
+            ListOp::Filter(among, _) | ListOp::Sort { among, .. } => self.among_list_type(among, vars, locals),
+            ListOp::Fold(_, _, init, _) => self.static_type(init, vars, locals),
+            ListOp::Sum(ty, _) => Some(ty.clone()),
+            ListOp::Count(_) => Some(Type::Integer),
+            ListOp::Extremum { list, default, .. } => match self.static_type(list, vars, locals) {
+                Some(Type::List(t)) => Some(*t),
+                _ => default.as_ref().and_then(|d| self.static_type(d, vars, locals)),
+            },
+            ListOp::ArgExtremum { among, default, .. } => self
+                .among_type(among, vars, locals)
+                .or_else(|| default.as_ref().and_then(|d| self.static_type(d, vars, locals))),
+        }
+    }
+
+    /// The type of the list `among` ranges over: a list of tuples when
+    /// several lists are taken side by side.
+    fn among_list_type(&self, among: &Among, vars: &HashMap<String, &ScopeVar>, locals: &[Local]) -> Option<Type> {
+        self.among_type(among, vars, locals).map(|t| Type::List(Box::new(t)))
+    }
+
+    /// The type of the elements `among` binds.
+    pub fn among_type(&self, among: &Among, vars: &HashMap<String, &ScopeVar>, locals: &[Local]) -> Option<Type> {
+        let mut types = Vec::new();
+        for list in &among.lists {
+            match self.static_type(list, vars, locals)? {
+                Type::List(t) => types.push(*t),
+                _ => return None,
+            }
+        }
+        if types.len() == 1 {
+            types.pop()
+        } else {
+            Some(Type::Tuple(types))
         }
     }
 }
