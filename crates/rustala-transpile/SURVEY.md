@@ -52,7 +52,22 @@ standard library's eponymous types (`Period`), as top-level declarations
 already did, so `us_tax_code/tests/test_section_121`
 compiles and its 6 test scopes pass. catala-examples gives 59 of 59, with
 130 of 130 test scopes passing, and Catala's tests 176 of 178, with 195 of
-195. `attributes/good/implicit_pos` has no assertions, so its pass checks
+195.
+
+`typing/good/poly_letin` is in a `good` folder, but Catala rejects it: its
+expected output is a type error ("got integer, expected money"), because
+Catala types `let x equals e1 in e2` as an application of `e2`'s abstraction
+to `e1`, with fresh type variables and no generalisation
+(`compiler/shared_ast/typing.ml`, the `EApp { f = (EAbs _, _) as e1; ... }`
+case; only top-level definitions are generalised, by `get_ty_quantified`).
+`rustala!` rejects it the same way ("expected `Money`, found `BigInt`"; it
+was already ported as `compile_fail/catala_typing_poly_letin.rs`). The
+survey now reads each program's `catala-test-cli` output and reports a
+program whose static command (anything but `interpret` or `test-scope`)
+expects a non-zero return code apart from the others, as "compile error, as
+in Catala", or "compiles, but Catala rejects it". It does not check that the
+two errors are the same. So Catala's tests give 176 of the 177 programs
+Catala accepts, and the 1 it rejects is rejected. `attributes/good/implicit_pos` has no assertions, so its pass checks
 only that it runs: its `code_location` values name the generated `.rs`
 file and positions in it, not in the `.catala_en` file (see
 [docs/catala-differences.md](../../docs/catala-differences.md)).
@@ -61,7 +76,6 @@ error, so a fix may uncover more behind it.
 
 | Programs | Cause | Programs failing |
 |---|---|---|
-| 1 | `let` polymorphism: mismatched types | `typing/good/poly_letin` |
 | 1 | A type variable nothing determines (fixed by the experimental PR 41) | `array/good/sort2` |
 
 ## History
