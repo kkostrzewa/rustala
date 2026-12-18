@@ -1,0 +1,5 @@
+error: `foo@given` is an input of scope `A` and cannot be defined inside it
+ --> tests/compile_fail/state_input_first_state.rs:9:16
+  |
+9 |     definition foo state given equals 1
+  |                ^^^

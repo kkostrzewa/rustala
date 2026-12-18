@@ -1,0 +1,5 @@
+error: unknown label for the variable `foo@baz`: `thing`
+  --> tests/compile_fail/catala_state_no_cross_exceptions.rs:14:15
+   |
+14 |     exception thing definition foo state baz under condition true consequence equals 3
+   |               ^^^^^

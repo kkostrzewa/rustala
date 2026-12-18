@@ -34,6 +34,10 @@ construct for construct.
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
 | `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload`, `tests/stdlib/date`, `tests/stdlib/monthyear`, `tests/stdlib/period`, `tests/stdlib/money`, `tests/stdlib/rational` and part of `tests/stdlib/list`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_modules.rs` | Catala's own `tests/modules` programs without external code, and the module tests of `tests/name_resolution`, ported | Passing |
+| `crates/rustala/tests/catala_variable_state.rs` | Catala's own `tests/variable_state` programs, ported | Passing |
+| `crates/rustala/tests/catala_basics.rs` | Catala tests of booleans, literals, input/output kinds, structures, `let`, name resolution (Greek and Cyrillic names), and the programs of some backend and IR tests, ported; their rejected programs (`tests/typing/bad`, `tests/parsing/bad`, `tests/struct/bad` and others) are in `compile_fail/` | Passing |
+| `crates/rustala/tests/variable_states.rs` | Variable states beyond Catala's tests | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
@@ -68,6 +72,25 @@ construct for construct.
 - Types `integer`, `decimal`, `money`, `boolean`, `date`, `duration`, tuples such as `(money, integer)`,
   lists such as `list of money`,
   declared structures and enumerations, and a scope's name for the type of its result
+- Modules: `> Module Name` at the top of a block makes it a module, which
+  must sit in the Rust module `name` (the name in lower case); `> Using Name`
+  or `> Using Name as Alias` in a sibling block lets it use the module's
+  structures, enumerations, scopes and top-level definitions as `Alias.x`
+  (also `Alias.Inner.x` through modules that module uses, and a type's name
+  alone when no type of the block has it). As in Catala, a module exports
+  only what it declares inside `metadata { ... }` (Catala's ```catala-metadata
+  blocks); a top-level definition can be exported as a signature alone,
+  `declaration x content t`, with its `equals` outside the metadata. `> Module Name external` declares only signatures, and the
+  functions are written by hand in Rust next to the block:
+  `pub fn f(a: A, b: B) -> Result<R, rustala::Error>`, and an abstract type
+  `declaration type Name: external` is a Rust type written by hand
+  (with `Clone`, `Debug`, `PartialEq` and rustala's `Equal` and `Compare`)
+- Variable states: a scope variable declared with `state a state b ...` after
+  its type, each state defined with `definition x state a ...` (or `rule x
+  state a ...`). In a definition of a later state, `x` is the previous state;
+  elsewhere `x` is the last state and `x state a` a given one. The first
+  state takes the `input`/`context` side (a caller sets it as `x`), the last
+  the `output` side, as in Catala
 - Assertions: `assertion e` in a scope block, and `assertion e in body` in
   an expression, each optionally preceded by `#[error.message = "..."]`
   (which `impossible` also takes)
@@ -83,7 +106,9 @@ construct for construct.
   nearest cent, or an `integer`) and `round of e` (of a `decimal` or `money`,
   to the nearest whole number; all roundings take halves away from zero),
   typed operators such as `+!`, `*$`, `<=^` and `-@` (the mark is accepted and
-  Rust checks the types), structures `S { -- a: e -- b: e }`, and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`,
+  Rust checks the types), `a xor b`, structures `S { -- a: e -- b: e }`,
+  `s but replace { -- a: e }`, `s.S.a` (the field `a` of `s`, a structure
+  `S`), and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`,
   `|2019-01-31|`, `3 year`, `2 month`, `5 day`
 - Dates and durations: `date + duration`, `date - duration`, `date - date`
   (in days), `duration + duration`, `duration - duration`, `-duration`,
@@ -141,8 +166,13 @@ A `list of T` is a `Vec<T>`. `maximum`, `minimum` and `content of ... is
 maximum` of an empty list without `or if list empty` return
 `Error::ListEmpty`; lists of different lengths taken side by side return
 `Error::NotSameLength`. An `optional of T` is an `Option<T>`: `Absent` is
-`None` and `Present content x` is `Some(x)`. `Absent < Present`, and lists
-compare element by element, a prefix first, as in Catala.
+`None` and `Present content x` is `Some(x)`.
+
+`<`, `<=`, `>`, `>=`, `maximum`, `is maximum` and `sort` order every type
+without functions, as in Catala: `false < true`; `Absent < Present`; lists
+element by element, a prefix first; tuples and structures component by
+component, in declaration order; enumerations by case, in declaration order,
+then by content.
 
 A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
 for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
@@ -253,8 +283,8 @@ alternatives of an or-pattern. Rust's type checker catches type errors
 (`integer * decimal`, `date < duration`), and the error points at the
 operator, but the message names Rust types such as `BigInt`.
 
-Not supported yet: Catala's `--no-fail-on-assert` mode, polymorphic
-functions (`anything of type t`), and `<` on structures and enumerations.
+Not supported yet: Catala's `--no-fail-on-assert` mode and polymorphic
+functions (`anything of type t`).
 A value whose type Catala leaves open, such as `Absent` or `[]` that nothing
 else constrains, is rejected because Rust must pick a type for it.
 
@@ -267,6 +297,12 @@ Everything inside a `rustala!` block is Catala syntax except:
 | Markdown prose and ` ```catala ` fences | `///` and `//!` doc comments | Backticks are not Rust tokens |
 | `# comment` | `// comment` | Apostrophes and quotes in comments break Rust's tokenizer |
 | `100 €` | to be decided | `€` is not a Rust token |
+
+`if` and `let` can be the right operand of an operator and extend as far
+right as they can: `x + if c then 1 else 0`.
+
+As in Catala, `and`, `or` and `xor` have the same precedence, so mixing them
+needs parentheses: `a and b or c` is rejected, `(a and b) or c` is not.
 
 `$20,000.50` reaches the macro as `$`, `20`, `,`, `000.50`. A comma with no
 space on either side, followed by exactly three digits, is read as a
