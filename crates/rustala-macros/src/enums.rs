@@ -23,6 +23,9 @@ pub struct Types<'a> {
     pub scope_outputs: HashMap<String, Vec<Type>>,
     /// Enumerations of the modules the program uses (by their mangled names).
     pub imported: std::collections::HashSet<String>,
+    /// Those of `imported` that belong to a module the program names in
+    /// `> Using`, rather than one loaded because a used module uses it.
+    pub directly_imported: std::collections::HashSet<String>,
 }
 
 fn duplicate(span: Span, message: String, first: Span) -> Error {
@@ -37,7 +40,7 @@ fn two_places(span: Span, message: String, other: Span, other_note: &str) -> Err
 
 impl<'a> Types<'a> {
     pub fn new(structs: &[&'a StructDecl], enums: &[&'a EnumDecl]) -> Result<Self> {
-        let mut types = Types { structs: HashMap::new(), enums: HashMap::new(), constructors: HashMap::new(), globals: HashMap::new(), scope_outputs: HashMap::new(), imported: Default::default() };
+        let mut types = Types { structs: HashMap::new(), enums: HashMap::new(), constructors: HashMap::new(), globals: HashMap::new(), scope_outputs: HashMap::new(), imported: Default::default(), directly_imported: Default::default() };
         let mut seen: HashMap<String, Span> = HashMap::new();
         let names = structs.iter().map(|s| &s.name).chain(enums.iter().map(|e| &e.name));
         for name in names {
@@ -86,19 +89,26 @@ impl<'a> Types<'a> {
         let Some(candidates) = self.constructors.get(&case) else {
             return Err(self.unknown_constructor(&c.case));
         };
-        // The program's own enumerations hide those of the modules it uses,
-        // which hide the standard library's, as Catala's
-        // `get_possible_c_uids` does.
-        let not_stdlib: Vec<&'a EnumDecl> =
-            candidates.iter().copied().filter(|d| !crate::builtins::is_stdlib_type(&d.name.to_string())).collect();
-        let own: Vec<&'a EnumDecl> = not_stdlib.iter().copied().filter(|d| !self.imported.contains(&d.name.to_string())).collect();
-        let candidates = if !own.is_empty() {
-            own
-        } else if !not_stdlib.is_empty() {
-            not_stdlib
-        } else {
-            candidates.clone()
+        // The program's own enumerations hide those of the modules it names
+        // in `> Using`, which hide those of the modules these use, which
+        // hide the standard library's, as Catala's `get_possible_c_uids` and
+        // `get_possible_unqualified_c_uids` do (a module used only through
+        // another one is not in Catala's constructor map, or is filtered out
+        // by its `used_modules`).
+        let rank = |d: &EnumDecl| {
+            let name = d.name.to_string();
+            if crate::builtins::is_stdlib_type(&name) {
+                3
+            } else if self.directly_imported.contains(&name) {
+                1
+            } else if self.imported.contains(&name) {
+                2
+            } else {
+                0
+            }
         };
+        let best = candidates.iter().map(|d| rank(d)).min().unwrap_or(0);
+        let candidates: Vec<&'a EnumDecl> = candidates.iter().copied().filter(|d| rank(d) == best).collect();
         let decl = match &c.enumeration {
             Some(enumeration) => {
                 let Some(decl) = self.enums.get(&enumeration.to_string()) else {

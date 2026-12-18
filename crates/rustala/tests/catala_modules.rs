@@ -416,6 +416,28 @@ mod mod_enum {
     }
 }
 
+/// tests/name_resolution/good/ambiguous_constr.catala_en: `A` is a case of
+/// `Mod_Enum` and of `Mod_sub_enum`, but only `Mod_enum` is used directly,
+/// so it is not ambiguous: Catala looks a constructor up in the modules a
+/// program names in `> Using`, not in the modules these use.
+mod ambiguous_constr {
+    use rustala::rustala;
+    rustala! {
+      > Using Mod_enum
+
+      metadata {
+        #[test]
+        declaration scope S:
+          output r content integer
+
+        scope S:
+          definition r equals
+            match A with pattern
+            -- A : 3
+      }
+    }
+}
+
 /// tests/name_resolution/good/let_in2.catala_en
 mod let_in2 {
     use rustala::rustala;
@@ -437,6 +459,12 @@ mod let_in2 {
 fn let_in2() {
     // Catala: a = true
     assert!(let_in2::s(&let_in2::SIn { a: None }).unwrap().a);
+}
+
+#[test]
+fn ambiguous_constr() {
+    // derived: the match has one case. Catala's file only typechecks it.
+    assert_eq!(ambiguous_constr::s(&ambiguous_constr::SIn {}).unwrap().r, 3.into());
 }
 
 #[test]
