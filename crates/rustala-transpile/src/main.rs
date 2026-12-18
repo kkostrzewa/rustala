@@ -10,8 +10,8 @@ use std::process::ExitCode;
 use rustala_transpile::{emit, program, survey};
 
 fn usage() -> ExitCode {
-    eprintln!("usage: catala2rustala FILE.catala_en [-o OUT.rs]");
-    eprintln!("       catala2rustala survey --out DIR [--rustala CRATE_DIR] [--supported f1,f2] [--title T] INPUT_DIR...");
+    eprintln!("usage: catala2rustala FILE.catala_en [--modules] [-o OUT.rs]");
+    eprintln!("       catala2rustala survey --out DIR [--rustala CRATE_DIR] [--supported f1,f2] [--modules] [--title T] INPUT_DIR...");
     ExitCode::from(2)
 }
 
@@ -24,6 +24,7 @@ fn main() -> ExitCode {
             rustala: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../rustala")),
             supported: BTreeSet::new(),
             title: "Catala programs transpiled to Rustala".into(),
+            modules: false,
         };
         let mut it = args.into_iter().skip(1);
         while let Some(a) = it.next() {
@@ -31,6 +32,7 @@ fn main() -> ExitCode {
                 "--out" => opts.out = it.next().map(PathBuf::from).unwrap_or(opts.out),
                 "--rustala" => opts.rustala = it.next().map(PathBuf::from).unwrap_or(opts.rustala),
                 "--title" => opts.title = it.next().unwrap_or(opts.title),
+                "--modules" => opts.modules = true,
                 "--supported" => {
                     opts.supported = it
                         .next()
@@ -66,11 +68,12 @@ fn main() -> ExitCode {
             }
         };
     }
-    let (mut file, mut out) = (None, None);
+    let (mut file, mut out, mut modules) = (None, None, false);
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "-o" => out = it.next(),
+            "--modules" => modules = true,
             _ if a.starts_with('-') => return usage(),
             _ => file = Some(PathBuf::from(a)),
         }
@@ -97,18 +100,23 @@ fn main() -> ExitCode {
         eprintln!("error: {e}");
         return ExitCode::FAILURE;
     }
-    let prog = match program::Program::assemble(&corpus, &file) {
-        Ok(p) => p,
+    let header = format!(
+        "//! Transpiled by catala2rustala from {}.\n\n",
+        file.display()
+    );
+    let result = if modules {
+        program::Program::assemble_modules(&corpus, &file)
+            .map(|ps| emit::emit_modules(&ps, &header, "program").0)
+    } else {
+        program::Program::assemble(&corpus, &file).map(|p| emit::emit(&p, &header).0)
+    };
+    let text = match result {
+        Ok(t) => t,
         Err(e) => {
             eprintln!("error: {e}");
             return ExitCode::FAILURE;
         }
     };
-    let header = format!(
-        "//! Transpiled by catala2rustala from {}.\n\n",
-        file.display()
-    );
-    let (text, _) = emit::emit(&prog, &header);
     match out {
         Some(o) => {
             if let Err(e) = std::fs::write(&o, text) {

@@ -28,9 +28,13 @@ parse Catala, it re-spells it.
 - Law text and `##` docstrings become `///` doc comments on the item that
   follows them; elsewhere, and for `#` comments and `>` directives, `//`
   comments. `#[...]` attributes become `/* ... */` comments.
-- `> Include:` inlines the file. `> Using M` inlines module `M`'s file once,
-  before the code that uses it, and `M.x` is written `x`: Rustala has no
-  modules yet. Standard-library modules stay qualified.
+- `> Include:` inlines the file. By default `> Using M` inlines module
+  `M`'s file once, before the code that uses it, and `M.x` is written `x`,
+  for a `rustala!` without modules. With `--modules` (for Rustala's modules,
+  PRs 23 and 26), each module becomes `pub mod m { rustala! { > Module M ... } }`,
+  a sibling of the program's own `pub mod program`, `> Using M as A` is kept,
+  and `catala-metadata` blocks become `metadata { ... }`. Standard-library
+  modules stay qualified.
 
 Whether the result is valid Rustala is left to `rustala!`.
 
@@ -41,7 +45,7 @@ the inputs (a program is a file no other file includes), checks them with
 `cargo check --keep-going`, runs the `#[test]` scopes that need no input of
 the ones that compile, and writes `DIR/report.md`. It finds the Catala
 constructs each program uses that `rustala!` may lack (`src/features.rs`) and
-ranks them by the failing programs that use them. `--rustala` compiles
+ranks them by the failing programs that use them. `--modules` emits modules, `--rustala` compiles
 against another checkout and `--supported` tells it which features that
 checkout has. `survey.sh` runs it on
 [catala-examples](https://github.com/CatalaLang/catala-examples) and on the
@@ -54,5 +58,5 @@ checkout has. `survey.sh` runs it on
   does not name; such programs are listed with their first error.
 - `rustala!` stops at its first error, so "compiles once these features
   exist" is an estimate.
-- Inlining modules can clash names that Catala keeps apart (two modules
-  defining `third`).
+- Without `--modules`, inlining can clash names that Catala keeps apart
+  (two modules defining `third`).

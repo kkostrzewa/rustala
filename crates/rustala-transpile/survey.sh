@@ -6,6 +6,7 @@
 #   crates/rustala-transpile/survey.sh                # against this checkout's rustala
 #   RUSTALA=/path/to/crates/rustala SUPPORTED=assertion,list-type \
 #     crates/rustala-transpile/survey.sh              # against another checkout
+#   MODULES=1 RUSTALA=... crates/rustala-transpile/survey.sh   # emit Rustala modules
 #
 # SUPPORTED lists the features (ids from src/features.rs, or stdlib names
 # such as Decimal.sum) that the rustala under test has, so they are not
@@ -18,6 +19,8 @@ CATALA=a7142e887b2e3d72ea75768249263248944abc54
 EXAMPLES=39006e6364b0cfa7f8754e57415e809deec621eb
 RUSTALA=${RUSTALA:-$ROOT/crates/rustala}
 SUPPORTED=${SUPPORTED:-}
+# MODULES=1 keeps Catala modules as Rustala modules (needs PRs 23 and 26).
+MODULES=${MODULES:+--modules}
 
 fetch() { # repo commit dir
   if [ ! -d "$3/.git" ]; then
@@ -40,7 +43,7 @@ done
 
 cargo build -q --manifest-path "$ROOT/Cargo.toml" -p rustala-transpile
 BIN=$ROOT/target/debug/catala2rustala
-"$BIN" survey --out "$OUT/examples" --rustala "$RUSTALA" --supported "$SUPPORTED" \
+"$BIN" survey $MODULES --out "$OUT/examples" --rustala "$RUSTALA" --supported "$SUPPORTED" \
   --title "catala-examples ($EXAMPLES)" "$SRC/catala-examples"
-"$BIN" survey --out "$OUT/tests" --rustala "$RUSTALA" --supported "$SUPPORTED" \
+"$BIN" survey $MODULES --out "$OUT/tests" --rustala "$RUSTALA" --supported "$SUPPORTED" \
   --title "Catala's tests/*/good ($CATALA)" "$SRC/catala-tests"

@@ -15,8 +15,8 @@ pub enum Chunk {
     Prose(String),
     /// A `>` directive line, as written.
     Directive(String),
-    /// A ```catala or ```catala-metadata block, lexed.
-    Code(Vec<Tok>),
+    /// A ```catala or ```catala-metadata block (`true`), lexed.
+    Code(Vec<Tok>, bool),
     Include(PathBuf),
     Using {
         module: String,
@@ -79,7 +79,7 @@ pub fn parse_file(path: &Path, lang: Lang, text: &str) -> Result<File, Error> {
             }
             let code = lines[start..end].join("\n");
             let toks = lexer::lex(&code, lang).map_err(|e| err(start + e.line, e.text))?;
-            chunks.push(Chunk::Code(toks));
+            chunks.push(Chunk::Code(toks, fence == "```catala-metadata"));
             i = end + 1;
             continue;
         }
@@ -227,6 +227,16 @@ pub struct Program {
     /// are not found.
     pub external_modules: Vec<String>,
     pub missing: Vec<String>,
+    /// Whether used modules stay modules (Rustala with modules) instead of
+    /// being inlined.
+    pub modules_mode: bool,
+    /// The module this program defines, if any (modules mode), and whether
+    /// it is `external`.
+    pub module: Option<String>,
+    pub module_external: bool,
+    /// The modules this program uses directly, with their aliases (modules
+    /// mode).
+    pub uses: Vec<(String, Option<String>)>,
 }
 
 pub enum Part {
@@ -234,11 +244,43 @@ pub enum Part {
     FileStart(PathBuf),
     Prose(String),
     Comment(String),
-    Code(Lang, Vec<Tok>),
+    /// Code, and whether it is a `catala-metadata` block.
+    Code(Lang, Vec<Tok>, bool),
 }
 
 impl Program {
     pub fn assemble(corpus: &Corpus, root: &Path) -> Result<Program, Error> {
+        Self::assemble_in(corpus, root, false)
+    }
+
+    /// The program at `root` and every module it uses, directly or not, each
+    /// as its own program: used modules first, `root` last.
+    pub fn assemble_modules(corpus: &Corpus, root: &Path) -> Result<Vec<Program>, Error> {
+        let mut out: Vec<Program> = Vec::new();
+        let mut seen = BTreeSet::new();
+        fn visit(
+            corpus: &Corpus,
+            path: &Path,
+            seen: &mut BTreeSet<PathBuf>,
+            out: &mut Vec<Program>,
+        ) -> Result<(), Error> {
+            if !seen.insert(normalize(path)) {
+                return Ok(());
+            }
+            let p = Program::assemble_in(corpus, path, true)?;
+            for (m, _) in &p.uses {
+                if let Some(mpath) = corpus.modules.get(m) {
+                    visit(corpus, mpath, seen, out)?;
+                }
+            }
+            out.push(p);
+            Ok(())
+        }
+        visit(corpus, root, &mut seen, &mut out)?;
+        Ok(out)
+    }
+
+    fn assemble_in(corpus: &Corpus, root: &Path, modules_mode: bool) -> Result<Program, Error> {
         let mut p = Program {
             root: root.to_path_buf(),
             parts: Vec::new(),
@@ -246,6 +288,10 @@ impl Program {
             module_names: BTreeSet::new(),
             external_modules: Vec::new(),
             missing: Vec::new(),
+            modules_mode,
+            module: None,
+            module_external: false,
+            uses: Vec::new(),
         };
         let mut done_modules = BTreeSet::new();
         let mut stack = Vec::new();
@@ -280,14 +326,33 @@ impl Program {
                 message: "included file not found".into(),
             });
         };
-        if let Some((m, _)) = &file.module {
+        if let Some((m, external)) = &file.module {
             done.insert(m.clone());
+            if self.module.is_none() && stack.is_empty() {
+                self.module = Some(m.clone());
+                self.module_external = *external;
+            }
         }
         stack.push(key);
         // Modules first, so their declarations come before their uses.
         for chunk in &file.chunks {
             if let Chunk::Using { module, alias } = chunk {
                 if is_stdlib_module(module) {
+                    continue;
+                }
+                if self.modules_mode {
+                    let external = corpus
+                        .modules
+                        .get(module)
+                        .map(|mp| corpus.files[mp].module.as_ref().is_some_and(|(_, e)| *e));
+                    match external {
+                        Some(true) => self.external_modules.push(module.clone()),
+                        Some(false) => {}
+                        None => self.missing.push(module.clone()),
+                    }
+                    if !self.uses.iter().any(|(m, _)| m == module) {
+                        self.uses.push((module.clone(), alias.clone()));
+                    }
                     continue;
                 }
                 self.module_names.insert(module.clone());
@@ -317,7 +382,9 @@ impl Program {
             match chunk {
                 Chunk::Prose(line) => self.parts.push(Part::Prose(line.clone())),
                 Chunk::Directive(line) => self.parts.push(Part::Comment(line.clone())),
-                Chunk::Code(toks) => self.parts.push(Part::Code(file.lang, toks.clone())),
+                Chunk::Code(toks, meta) => {
+                    self.parts.push(Part::Code(file.lang, toks.clone(), *meta))
+                }
                 Chunk::Include(inc) => {
                     self.add_file(corpus, inc, done, stack)?;
                     self.parts.push(Part::FileStart(file.path.clone()));

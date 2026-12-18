@@ -320,8 +320,89 @@ fn code(lang: Lang, toks: &[Tok], program: &Program, out: &mut Vec<Out>, sig: &m
 /// The Rust source of a program, and its code's tokens as written (for
 /// [`crate::features::scan`]).
 pub fn emit(program: &Program, header: &str) -> (String, Vec<String>) {
+    let (body, sig) = emit_body(program);
+    (
+        format!("{header}use rustala::rustala;\n\nrustala! {{\n{body}}}\n"),
+        sig,
+    )
+}
+
+/// Rustala's name for the Rust module that holds Catala module `name`.
+pub fn module_dir(name: &str) -> String {
+    mangle(&name.to_lowercase())
+}
+
+/// The Rust source of a program and the modules it uses, each module in its
+/// own `mod` (as Rustala's modules require: a module `M` sits in the Rust
+/// module `m`, a sibling of those that use it); the program itself is in
+/// `mod {root_mod}` unless it is a module. Returns the source, the tokens of
+/// each (the program's last), and the Rust module of the program.
+pub fn emit_modules(
+    programs: &[Program],
+    header: &str,
+    root_mod: &str,
+) -> (String, Vec<Vec<String>>, String) {
+    let mut text = header.to_string();
+    let mut all_sig = Vec::new();
+    let mut root = String::new();
+    for p in programs {
+        let (body, sig) = emit_body(p);
+        all_sig.push(sig);
+        let name = p
+            .module
+            .as_deref()
+            .map(module_dir)
+            .unwrap_or_else(|| root_mod.to_string());
+        let body: String = body
+            .lines()
+            .map(|l| {
+                if l.is_empty() {
+                    "\n".to_string()
+                } else {
+                    format!("    {l}\n")
+                }
+            })
+            .collect();
+        text.push_str(&format!(
+            "\n/// {}\npub mod {name} {{\n    use rustala::rustala;\n\n    rustala! {{\n{body}    }}\n}}\n",
+            p.root.display()
+        ));
+        root = name;
+    }
+    (text, all_sig, root)
+}
+
+/// The inside of a program's `rustala!` block, indented by two spaces.
+fn emit_body(program: &Program) -> (String, Vec<String>) {
     let mut out = Vec::new();
     let mut sig = Vec::new();
+    if program.modules_mode {
+        let mut directives = Vec::new();
+        if let Some(m) = &program.module {
+            let external = if program.module_external {
+                " external"
+            } else {
+                ""
+            };
+            directives.push(format!("> Module {}{external}", mangle(m)));
+        }
+        for (m, alias) in &program.uses {
+            if program.missing.contains(m) {
+                continue;
+            }
+            directives.push(match alias {
+                Some(a) => format!("> Using {} as {}", mangle(m), mangle(a)),
+                None => format!("> Using {}", mangle(m)),
+            });
+        }
+        for d in directives {
+            out.push(Out::Code {
+                text: format!("{d}\n"),
+                significant: true,
+                item: false,
+            });
+        }
+    }
     let mut first_file = true;
     for part in &program.parts {
         match part {
@@ -337,15 +418,21 @@ pub fn emit(program: &Program, header: &str) -> (String, Vec<String>) {
             }
             Part::Prose(line) => out.push(Out::DocLine(line.clone(), false)),
             Part::Comment(line) => out.push(Out::CommentLine(line.clone(), false)),
-            Part::Code(lang, toks) => {
+            Part::Code(lang, toks, metadata) => {
+                // A module exports what its `catala-metadata` blocks declare.
+                let wrap = *metadata && program.modules_mode;
                 out.push(Out::Code {
-                    text: "\n".into(),
-                    significant: false,
+                    text: if wrap {
+                        "\nmetadata {\n".into()
+                    } else {
+                        "\n".into()
+                    },
+                    significant: wrap,
                     item: false,
                 });
                 code(*lang, toks, program, &mut out, &mut sig);
                 out.push(Out::Code {
-                    text: "\n".into(),
+                    text: if wrap { "\n}\n".into() } else { "\n".into() },
                     significant: false,
                     item: false,
                 });
@@ -447,11 +534,7 @@ pub fn emit(program: &Program, header: &str) -> (String, Vec<String>) {
             indented.push('\n');
         }
     }
-    let text = format!(
-        "{header}use rustala::rustala;\n\nrustala! {{\n{}}}\n",
-        indented.trim_start_matches('\n')
-    );
-    (text, sig)
+    (indented.trim_start_matches('\n').to_string(), sig)
 }
 
 #[cfg(test)]
@@ -481,6 +564,38 @@ mod tests {
         assert!(out.contains("/// The tax is 10%."), "{out}");
         assert!(out.contains("definition x equals $1,000.00 * 10%"), "{out}");
         assert!(out.contains("// base"), "{out}");
+    }
+
+    #[test]
+    fn modules() {
+        let dir = std::env::temp_dir().join(format!("c2r-mod-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let m = dir.join("m.catala_fr");
+        let u = dir.join("u.catala_fr");
+        std::fs::write(
+            &m,
+            "> Module Mod\n\n```catala-metadata\ndéclaration x contenu entier égal à 1\n```\n",
+        )
+        .unwrap();
+        std::fs::write(&u, "> Usage de Mod en tant que M\n\n```catala\ndéclaration y contenu entier égal à M.x\n```\n").unwrap();
+        let corpus = Corpus::load(&[m.clone(), u.clone()]);
+        let programs = Program::assemble_modules(&corpus, &u).unwrap();
+        let (text, _, root) = emit_modules(&programs, "", "program");
+        assert_eq!(root, "program");
+        assert!(
+            text.contains("pub mod mod_ {") || text.contains("pub mod mod {"),
+            "{text}"
+        );
+        assert!(text.contains("> Module Mod"), "{text}");
+        assert!(text.contains("metadata {"), "{text}");
+        assert!(text.contains("> Using Mod as M"), "{text}");
+        assert!(
+            text.contains("declaration y content integer equals M.x"),
+            "{text}"
+        );
+        // Inlined instead: `M.x` is `x`.
+        let inlined = emit(&Program::assemble(&corpus, &u).unwrap(), "").0;
+        assert!(inlined.contains("equals x"), "{inlined}");
     }
 
     #[test]
@@ -566,12 +681,12 @@ pub fn snake_case(name: &str) -> String {
 }
 
 /// A `main` that runs the test scopes and exits with failure if one fails.
-pub fn test_main(tests: &[TestScope]) -> String {
+pub fn test_main(tests: &[TestScope], path: &str) -> String {
     let mut m = String::from("fn main() {\n    let mut failed = 0;\n");
     for t in tests {
         let fields: Vec<String> = t.context.iter().map(|c| format!("{c}: None")).collect();
         m.push_str(&format!(
-            "    match {}(&{}In {{ {} }}) {{\n        Ok(_) => println!(\"ok {}\"),\n        Err(e) => {{ failed += 1; println!(\"FAILED {}: {{e:?}}\"); }}\n    }}\n",
+            "    match {path}{}(&{path}{}In {{ {} }}) {{\n        Ok(_) => println!(\"ok {}\"),\n        Err(e) => {{ failed += 1; println!(\"FAILED {}: {{e:?}}\"); }}\n    }}\n",
             snake_case(&t.name),
             t.name,
             fields.join(", "),

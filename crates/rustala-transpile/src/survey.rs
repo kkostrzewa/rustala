@@ -19,6 +19,8 @@ pub struct Options {
     /// as blockers.
     pub supported: BTreeSet<String>,
     pub title: String,
+    /// Keep used modules as Rustala modules instead of inlining them.
+    pub modules: bool,
 }
 
 #[derive(Debug)]
@@ -138,7 +140,12 @@ pub fn run(opts: &Options) -> std::io::Result<Vec<Entry>> {
         }
         let rel = path.strip_prefix(input).unwrap_or(path);
         let slug = slug(base, rel);
-        let program = match Program::assemble(&corpus, path) {
+        let programs = if opts.modules {
+            Program::assemble_modules(&corpus, path)
+        } else {
+            Program::assemble(&corpus, path).map(|p| vec![p])
+        };
+        let programs = match programs {
             Ok(p) => p,
             Err(e) => {
                 entries.push(Entry {
@@ -154,34 +161,39 @@ pub fn run(opts: &Options) -> std::io::Result<Vec<Entry>> {
                 continue;
             }
         };
+        let files: usize = programs.iter().map(|p| p.files.len()).sum();
         let header = format!(
             "//! Transpiled by catala2rustala from {}{}.\n#![allow(warnings)]\n\n",
             rel.display(),
-            if program.files.len() > 1 {
-                format!(" and {} more files", program.files.len() - 1)
+            if files > 1 {
+                format!(" and {} more files", files - 1)
             } else {
                 String::new()
             }
         );
-        let (mut text, sig) = crate::emit::emit(&program, &header);
-        let tests = crate::emit::test_scopes(&sig);
+        let (mut text, sigs, prefix) = if opts.modules {
+            let (text, sigs, root) = crate::emit::emit_modules(&programs, &header, "program");
+            (text, sigs, format!("{root}::"))
+        } else {
+            let (text, sig) = crate::emit::emit(&programs[0], &header);
+            (text, vec![sig], String::new())
+        };
+        let tests = crate::emit::test_scopes(sigs.last().unwrap());
         text.push('\n');
-        text.push_str(&crate::emit::test_main(&tests));
+        text.push_str(&crate::emit::test_main(&tests, &prefix));
         // A module implemented outside Catala only declares its functions.
         let own_external = corpus.files[path]
             .module
             .as_ref()
             .is_some_and(|(_, external)| *external);
-        let usage = features::scan(
-            &sig,
-            own_external || !program.external_modules.is_empty(),
-            !program.missing.is_empty(),
-        );
+        let external = own_external || programs.iter().any(|p| !p.external_modules.is_empty());
+        let missing = programs.iter().any(|p| !p.missing.is_empty());
+        let usage = features::scan(&sigs.concat(), external, missing);
         std::fs::write(examples.join(format!("{slug}.rs")), &text)?;
         entries.push(Entry {
             slug,
             path: rel.to_path_buf(),
-            files: program.files.len(),
+            files,
             lines: text.lines().count(),
             usage,
             status: Status::Ok,
