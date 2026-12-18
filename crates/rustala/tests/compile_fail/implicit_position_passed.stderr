@@ -1,0 +1,5 @@
+error: this function takes 1 argument(s) but is given 2
+ --> tests/compile_fail/implicit_position_passed.rs:8:42
+  |
+8 |   declaration g content integer equals f of 1, 2
+  |                                          ^^

@@ -388,6 +388,7 @@ fn parse_type(input: ParseStream) -> Result<Type> {
         "boolean" => Type::Boolean,
         "date" => Type::Date,
         "duration" => Type::Duration,
+        "code_location" => Type::Location(false),
         _ => match crate::builtins::eponymous_struct(&ident) {
             Some(internal) => Type::Named(internal),
             None => Type::Named(ident),
@@ -425,14 +426,41 @@ fn parse_depends_on(input: ParseStream, result: Type) -> Result<Type> {
 fn parse_params(input: ParseStream) -> Result<Vec<(Ident, Type)>> {
     let mut params = Vec::new();
     loop {
+        let implicit = implicit_position_argument(input)?;
         let param = name(input, "a parameter name")?;
         kw(input, "content")?;
-        params.push((param, parse_type(input)?));
+        let ty = parse_type(input)?;
+        let ty = match ty {
+            Type::Location(_) if implicit => Type::Location(true),
+            _ if implicit => {
+                return Err(syn::Error::new(param.span(), "an `#[implicit_position_argument]` must have type `code_location`"))
+            }
+            ty => ty,
+        };
+        params.push((param, ty));
         if !input.peek(Token![,]) {
             return Ok(params);
         }
         input.parse::<Token![,]>()?;
     }
+}
+
+/// Skips the attributes before a parameter, and says whether one of them is
+/// `#[implicit_position_argument]`.
+fn implicit_position_argument(input: ParseStream) -> Result<bool> {
+    let fork = input.fork();
+    let mut implicit = false;
+    while fork.peek(Token![#]) && fork.peek2(syn::token::Bracket) {
+        fork.parse::<Token![#]>()?;
+        let content;
+        syn::bracketed!(content in fork);
+        let tokens: proc_macro2::TokenStream = content.parse()?;
+        if tokens.to_string() == "implicit_position_argument" {
+            implicit = true;
+        }
+    }
+    parse_catala_attributes(input)?;
+    Ok(implicit)
 }
 
 /// `x content T equals e`, after `declaration`; `T` may be a function

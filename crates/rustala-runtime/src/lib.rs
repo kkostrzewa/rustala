@@ -14,4 +14,4 @@ pub mod values;
 pub use default::{resolve, resolve_optional, Definition, Error, Group, SourceInfo};
 pub use dates::{Date, Duration, Rounding};
 pub use func::Func;
-pub use values::{Decimal, Integer, Money};
+pub use values::{CodeLocation, Decimal, Integer, Money};
