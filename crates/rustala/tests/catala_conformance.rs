@@ -2,7 +2,8 @@
 //!
 //! Source: https://github.com/CatalaLang/catala (Apache-2.0), commit
 //! a7142e887b2e3d72ea75768249263248944abc54, folders `tests/exception`,
-//! `tests/default` and `tests/enum`. Each module names the file it ports.
+//! `tests/default`, `tests/enum`, and the division tests in `tests/arithmetic`,
+//! `tests/dec` and `tests/money`. Each module names the file it ports.
 //!
 //! Assertions marked "Catala:" check the result recorded in that file's
 //! `catala test-scope` output. Assertions marked "derived:" check inputs the
@@ -987,5 +988,155 @@ mod enum_bind_unit_content {
     fn derived() {
         assert_eq!(a(&AIn { e: E::Case1(5.into()) }).unwrap().y, 5.into());
         assert_eq!(a(&AIn { e: E::Case3 }).unwrap().y, 0.into());
+    }
+}
+
+/// tests/arithmetic/good/priorities.catala_en. Catala's `assertion v = 3` is
+/// checked in Rust, since Rustala has no `assertion` yet.
+mod arithmetic_priorities {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output w content integer
+        output x content integer
+        output y content integer
+        output z content decimal
+        output v content integer
+
+      scope A:
+        definition w equals 4 - 2 - 2
+        definition x equals 4 - (2 - 2)
+        definition y equals 4 - 2 - -2
+        definition z equals 200 / 2 * 4.0 - 50.0 / - (5.0 - 20 / 2)
+        definition v equals (4 - (2 - 2)) - 1
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!((out.w, out.x, out.y, out.v), (0.into(), 4.into(), 4.into(), 3.into()));
+        assert_eq!(out.z, "390.0".parse().unwrap());
+    }
+}
+
+/// tests/dec/good/simple.catala_en. Catala prints `z = 19.377,955…` and
+/// `k = 0.333,333…`; Rustala keeps the exact fractions.
+mod dec_simple {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        context output x content decimal
+        context output y content decimal
+        context output z content decimal
+        output k content decimal
+
+      scope A:
+        definition x equals 84.648665
+        definition y equals 4.368297
+        definition z equals x / y
+        definition k equals 1/3
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, y: None, z: None }).unwrap();
+        assert_eq!(out.x, "84.648665".parse().unwrap());
+        assert_eq!(out.y, "4.368297".parse().unwrap());
+        let ratio = |n: &str, d: &str| &n.parse::<Decimal>().unwrap() / &d.parse::<Decimal>().unwrap();
+        assert_eq!(out.z, ratio("84648665", "4368297"));
+        assert_eq!(out.k, ratio("1", "3"));
+    }
+}
+
+/// tests/dec/good/infinite_precision.catala_en. Catala prints `a = -0.000,000…`.
+mod dec_infinite_precision {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        context output x content decimal
+        context output y content decimal
+        context output z content decimal
+        context output a content decimal
+
+      scope A:
+        definition x equals 84.64866565265689623
+        definition y equals - 4.36829778705320654980
+        definition z equals 654265429805103220650980650.5705405106540
+        definition a equals x / (y * (x + y) * (x * x * z * z))
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, y: None, z: None, a: None }).unwrap();
+        assert_eq!(out.y, "-4.36829778705320654980".parse().unwrap());
+        let zero: Decimal = "0".parse().unwrap();
+        let minus_millionth: Decimal = "-0.000001".parse().unwrap();
+        assert!(out.a < zero && out.a > minus_millionth, "a = {}", out.a);
+    }
+}
+
+/// tests/money/good/simple.catala_en
+mod money_simple {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        context output x content money
+        context output y content money
+        context output z content money
+
+      scope A:
+        definition x equals $123.54
+        definition y equals $8548,650.96
+        definition z equals $250,000,000 * ((x / y) * 0.2 %)
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, y: None, z: None }).unwrap();
+        assert_eq!(out.x, Money::from_cents(12354));
+        assert_eq!(out.y, Money::from_cents(854_865_096));
+        assert_eq!(out.z, Money::from_cents(723));
+    }
+}
+
+/// tests/arithmetic/bad/division_by_zero.catala_en. Catala runs these
+/// programs and fails with "a value is being used as denominator in a
+/// division and it computed to zero", so Rustala must compile them and
+/// return an error.
+mod division_by_zero {
+    use super::*;
+    rustala! {
+      declaration scope Int:
+        output i content decimal
+
+      scope Int:
+        definition i equals 1 / 0
+
+      declaration scope Dec:
+        output i content decimal
+
+      scope Dec:
+        definition i equals 1.0 / 0.0
+
+      declaration scope Money:
+        output i content decimal
+
+      scope Money:
+        definition i equals $10.0 / $0.0
+    }
+
+    fn line_of(result: Result<Decimal, Error>) -> String {
+        let source: Vec<&str> = include_str!("catala_conformance.rs").lines().collect();
+        match result {
+            Err(Error::DivisionByZero { line, .. }) => source[line as usize - 1].trim().to_string(),
+            other => panic!("expected division by zero, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(line_of(int(&IntIn {}).map(|o| o.i)), "definition i equals 1 / 0");
+        assert_eq!(line_of(dec(&DecIn {}).map(|o| o.i)), "definition i equals 1.0 / 0.0");
+        assert_eq!(line_of(money(&MoneyIn {}).map(|o| o.i)), "definition i equals $10.0 / $0.0");
     }
 }

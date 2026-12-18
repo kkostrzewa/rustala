@@ -33,7 +33,7 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default` and `tests/enum` programs, ported | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/arithmetic`, `tests/dec` and `tests/money` programs, ported (some of them) | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
@@ -73,6 +73,9 @@ These follow Catala and are checked against Catala's own tests
   conflict (Catala merges them). Different consequences that apply together conflict.
 - A `condition` is false unless a rule applies.
 - An internal variable that is never defined and never read is accepted.
+- `integer / integer` is an exact `decimal` (`10 / 3` is 10/3, not 3), as are
+  `decimal / decimal` and `money / money`.
+- Division by zero returns `Error::DivisionByZero` with the line of the division.
 
 Rule for compile-time checks: Rustala may reject at compile time a program that
 Catala would always reject when run, but must accept every program Catala runs

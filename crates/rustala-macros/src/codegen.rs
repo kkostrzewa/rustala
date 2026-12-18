@@ -515,7 +515,14 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
                 BinOp::Add => quote_spanned!(*span=> (&(#a) + &(#b))),
                 BinOp::Sub => quote_spanned!(*span=> (&(#a) - &(#b))),
                 BinOp::Mul => quote_spanned!(*span=> (&(#a) * &(#b))),
-                BinOp::Div => quote_spanned!(*span=> (&(#a) / &(#b))),
+                // Not `?`: when the division is a whole consequence, `Ok(div(..)?)`
+                // trips clippy's `needless_question_mark` in the user's crate.
+                BinOp::Div => quote_spanned! {*span=>
+                    match #rt::ops::div(&(#a), &(#b), file!(), line!()) {
+                        ::core::result::Result::Ok(q) => q,
+                        ::core::result::Result::Err(e) => return ::core::result::Result::Err(e),
+                    }
+                },
                 BinOp::Eq => quote_spanned!(*span=> ((#a) == (#b))),
                 BinOp::Ne => quote_spanned!(*span=> ((#a) != (#b))),
                 BinOp::Lt => quote_spanned!(*span=> ((#a) < (#b))),
