@@ -1,0 +1,5 @@
+error: Referring to a previous state of the variable being defined is not supported at the moment.
+  --> tests/compile_fail/state_explicit_inside_own_definition.rs:12:46
+   |
+12 |     definition foo state s3 equals foo state s1
+   |                                              ^^

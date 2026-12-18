@@ -1,0 +1,5 @@
+error: Access to intermediate states is only allowed for variables of the current scope.
+ --> tests/compile_fail/state_in_toplevel_definition.rs:4:48
+  |
+4 |   declaration y content integer equals x state bar
+  |                                                ^^^
