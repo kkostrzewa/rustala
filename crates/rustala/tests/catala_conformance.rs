@@ -8,7 +8,8 @@
 //! and the top-level definition tests of `tests/name_resolution`, `tests/trace`,
 //! `tests/scope` and `tests/func`, the date tests of `tests/date`,
 //! `tests/typing/good/overload`, `tests/name_resolution/good/keywords`,
-//! `tests/stdlib/date`, `tests/stdlib/monthyear`, `tests/stdlib/period` and
+//! `tests/stdlib/date`, `tests/stdlib/monthyear`, `tests/stdlib/period`,
+//! `tests/stdlib/money`, `tests/stdlib/rational` and
 //! `tests/date/good/jour_de_la_semaine`, and the assertion tests of `tests/assertions`,
 //! `tests/trace`, `tests/dec` and `tests/money`, and the list tests of
 //! `tests/array`, `tests/tuples`, `tests/stdlib/list` and `tests/func`.
@@ -3215,6 +3216,137 @@ mod stdlib_period {
         assert_eq!(out.o4, vec![period("2001-10-10", "2002-01-01")]);
         assert_eq!(out.o5, vec![period("2001-10-10", "2001-12-31"), period("2002-01-01", "2002-12-31"), period("2003-01-01", "2003-12-31"), period("2004-01-01", "2004-12-31"), period("2005-01-01", "2005-12-31"), period("2006-01-01", "2006-12-31"), period("2007-01-01", "2007-12-31"), period("2008-01-01", "2008-04-17")]);
         assert_eq!(out.o6, vec![period("2001-10-10", "2001-10-31"), period("2001-11-01", "2002-10-31"), period("2002-11-01", "2003-10-31"), period("2003-11-01", "2004-10-31"), period("2004-11-01", "2005-10-31"), period("2005-11-01", "2006-10-31"), period("2006-11-01", "2007-10-31"), period("2007-11-01", "2008-04-17")]);
+    }
+}
+
+/// tests/stdlib/money.catala_en, as is.
+mod stdlib_money {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x1 content money
+        output x2 content money
+        output y1 content money
+        output y2 content money
+        output v1 content money
+        output v2 content money
+        output w1 content money
+        output w2 content money
+        output test_values content list of money
+        output truncations content list of money
+        output roundings_by_excess content list of money
+        output roundings_by_default content list of money
+        output roundings_to_decimal content list of money
+
+      scope A:
+        definition x1 equals Money.ceiling of $23554, $20000
+        assertion x1 = $20000
+        definition x2 equals Money.ceiling of $18000, $20000
+        assertion x2 = $18000
+        definition y1 equals Money.floor of $23554, $20000
+        assertion y1 = $23554
+        definition y2 equals Money.floor of $19000, $20000
+        assertion y2 = $20000
+        definition v1 equals Money.in_excess of $23554, $20000
+        assertion v1 = $3554
+        definition v2 equals Money.in_excess of $18000, $20000
+        assertion v2 = $0
+        definition w1 equals Money.in_default of $23554, $20000
+        assertion w1 = $0
+        definition w2 equals Money.in_default of $19000, $20000
+        assertion w2 = $1000
+
+        definition test_values equals
+          [ $0 ; $3.00 ; $3.30 ; $3.50 ; $3.99 ; -$3.00 ; -$3.30 ; -$3.50 ; -$3.99 ]
+
+        definition truncations equals
+          map each m among test_values to Money.truncate of m
+        assertion truncations
+        = [ $0 ; $3.00 ; $3.00 ; $3.00 ; $3.00 ; -$3.00 ; -$3.00 ; -$3.00 ; -$3.00 ]
+
+        definition roundings_by_excess equals
+          map each m among test_values to Money.round_by_excess of m
+        assertion roundings_by_excess
+        = [ $0 ; $3.00 ; $4.00 ; $4.00 ; $4.00 ; -$3.00 ; -$3.00 ; -$3.00 ; -$3.00 ]
+
+        definition roundings_by_default equals
+          map each m among test_values to Money.round_by_default of m
+        assertion roundings_by_default
+        = [ $0 ; $3.00 ; $3.00 ; $3.00 ; $3.00 ; -$3.00 ; -$4.00 ; -$4.00 ; -$4.00 ]
+
+        definition roundings_to_decimal equals
+          let test_values equals
+              [ ($0, 2) ; ($0, 1) ; ($0, 0) ; ($0, -1) ; ($1234.56, 2) ; ($1234.56, 1) ; ($1234.56, 0) ; ($1234.56, -1) ; ($1234.56, -2) ]
+          in
+          map each (n,d) among test_values to Money.round_to_decimal of n, d
+        assertion roundings_to_decimal
+            = [ $0 ; $0 ; $0 ; $0 ; $1234.56 ; $1234.6 ; $1235 ; $1230 ; $1200 ]
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!(out.v1, Money::from_units(3554));
+        assert_eq!(out.roundings_to_decimal[5].to_string(), "$1,234.60");
+    }
+}
+
+/// tests/stdlib/rational.catala_en, as is.
+mod stdlib_rational {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x1 content decimal
+        output x2 content decimal
+        output y1 content decimal
+        output y2 content decimal
+        internal test_values content list of decimal
+        output truncations content list of decimal
+        output roundings_by_excess content list of decimal
+        output roundings_by_default content list of decimal
+        output roundings_to_decimal content list of decimal
+
+      scope A:
+        definition x1 equals Decimal.ceiling of 23554.0, 20000.0
+        assertion x1 = 20000.0
+        definition x2 equals Decimal.ceiling of 18000.0, 20000.0
+        assertion x2 = 18000.0
+        definition y1 equals Decimal.floor of 23554.0, 20000.0
+        assertion y1 = 23554.0
+        definition y2 equals Decimal.floor of 19000.0, 20000.0
+        assertion y2 = 20000.0
+
+        definition test_values equals
+          [ 0.0 ; 3.00 ; 3.30 ; 3.50 ; 3.99 ; -3.00 ; -3.30 ; -3.50 ; -3.99 ]
+
+        definition truncations equals
+          map each d among test_values to Decimal.truncate of d
+        assertion truncations
+        = [ 0.0 ; 3.00 ; 3.00 ; 3.00 ; 3.00 ; -3.00 ; -3.00 ; -3.00 ; -3.00 ]
+
+        definition roundings_by_excess equals
+          map each d among test_values to Decimal.round_by_excess of d
+        assertion roundings_by_excess
+        = [ 0.0 ; 3.00 ; 4.00 ; 4.00 ; 4.00 ; -3.00 ; -3.00 ; -3.00 ; -3.00 ]
+
+        definition roundings_by_default equals
+          map each d among test_values to Decimal.round_by_default of d
+        assertion roundings_by_default
+        = [ 0.0 ; 3.00 ; 3.00 ; 3.00 ; 3.00 ; -3.00 ; -4.00 ; -4.00 ; -4.00 ]
+
+        definition roundings_to_decimal equals
+          let test_values equals
+              [ (0.0, 2) ; (0.0, 1) ; (0.0, 0) ; (0.0, -1) ; (1234.5678, 2) ; (1234.5678, 1) ; (1234.5678, 0) ; (1234.5678, -1) ; (1234.5678, -2) ]
+          in
+          map each (n,d) among test_values to Decimal.round_to_decimal of n, d
+        assertion roundings_to_decimal
+            = [ 0.0 ; 0.0 ; 0.0 ; 0.0 ; 1234.57 ; 1234.6 ; 1235.0 ; 1230.0 ; 1200.0 ]
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!(out.roundings_to_decimal[4].to_string(), "1234.57");
     }
 }
 
