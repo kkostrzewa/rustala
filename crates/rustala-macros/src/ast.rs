@@ -139,6 +139,30 @@ impl ScopeVar {
     pub fn is_required(&self) -> bool {
         self.kind == VarKind::Input && !self.condition
     }
+
+    /// The name callers use: the field of the scope's input or result.
+    pub fn field(&self) -> &Ident {
+        match &self.state_of {
+            Some((var, _)) => var,
+            None => &self.name,
+        }
+    }
+
+    /// The name in messages: `x`, or `x@s` for state `s` of `x`, as Catala writes it.
+    pub fn display(&self) -> String {
+        match &self.state_of {
+            Some((var, state)) => format!("{var}@{state}"),
+            None => self.name.to_string(),
+        }
+    }
+}
+
+impl ScopeDecl {
+    /// The variable a caller supplies as `name`: for a variable with
+    /// states, its first state.
+    pub fn settable(&self, name: &Ident) -> Option<&ScopeVar> {
+        self.vars.iter().find(|v| v.field() == name && v.is_settable())
+    }
 }
 
 #[derive(Clone)]
@@ -152,6 +176,14 @@ pub struct ScopeVar {
     pub input_output: bool,
     pub name: Ident,
     pub ty: Type,
+    /// `state s1 state s2 ...` after the type: the variable is computed in
+    /// these steps, each definition of one state reading the previous one.
+    /// Empty once the states are lowered (see `states.rs`).
+    pub states: Vec<Ident>,
+    /// For one state of a variable with states, once lowered: the declared
+    /// variable and the state. `name` is then the state's own name in the
+    /// generated code, except for the last state, which keeps the variable's.
+    pub state_of: Option<(Ident, Ident)>,
 }
 
 /// `declaration scope Name: input x content t ...`
@@ -206,6 +238,8 @@ pub struct Def {
     pub variable: Ident,
     /// `definition f of x, y ...`: the parameters of a function.
     pub params: Option<Vec<Ident>>,
+    /// `definition x state s ...`: which state of `x` this defines.
+    pub state: Option<Ident>,
     pub condition: Option<Expr>,
     pub consequence: Expr,
     /// Span of the first keyword, used for the source line.
@@ -262,6 +296,9 @@ pub enum Expr {
     /// be called. The module and the function's name.
     Builtin(Ident, Ident),
     Var(Ident),
+    /// `x state s`: state `s` of the scope variable `x`. Lowered to a `Var`
+    /// before code generation.
+    State(Ident, Ident),
     Field(Box<Expr>, Ident),
     Neg(Box<Expr>, Span),
     Not(Box<Expr>, Span),
@@ -431,7 +468,8 @@ impl Expr {
             | Expr::Duration(..)
             | Expr::Builtin(..)
             | Expr::Impossible(..)
-            | Expr::Var(_) => vec![],
+            | Expr::Var(_)
+            | Expr::State(..) => vec![],
             Expr::Field(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) | Expr::Convert(_, b, _) => vec![b],
             Expr::Call(f, args, _) => std::iter::once(f.as_ref()).chain(args).collect(),
             Expr::Binary(_, a, b, _) | Expr::Let(_, a, b) => vec![a, b],
@@ -444,6 +482,34 @@ impl Expr {
             Expr::Constructor(_, content) => content.iter().map(|b| b.as_ref()).collect(),
             Expr::Match(s, arms, _) => std::iter::once(s.as_ref()).chain(arms.iter().map(|a| &a.body)).collect(),
             Expr::TestPattern(s, _, c, _) => std::iter::once(s.as_ref()).chain(c.iter().map(|b| b.as_ref())).collect(),
+        }
+    }
+
+    /// The direct sub-expressions, to be changed in place.
+    pub fn children_mut(&mut self) -> Vec<&mut Expr> {
+        match self {
+            Expr::Integer(..)
+            | Expr::Decimal(..)
+            | Expr::Percent(..)
+            | Expr::Money(..)
+            | Expr::Bool(..)
+            | Expr::Date(..)
+            | Expr::Duration(..)
+            | Expr::Builtin(..)
+            | Expr::Impossible(..)
+            | Expr::Var(_)
+            | Expr::State(..) => vec![],
+            Expr::Field(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) | Expr::Convert(_, b, _) => vec![b],
+            Expr::Call(f, args, _) => std::iter::once(f.as_mut()).chain(args.iter_mut()).collect(),
+            Expr::Binary(_, a, b, _) | Expr::Let(_, a, b) => vec![a, b],
+            Expr::List(items, _) | Expr::Tuple(items, _) => items.iter_mut().collect(),
+            Expr::ListOp(op, _) => op.children_mut(),
+            Expr::Assert(a, body) => vec![&mut a.check, body],
+            Expr::If(c, a, b) => vec![c, a, b],
+            Expr::StructLit(_, fields) | Expr::ScopeCall(_, fields, _) => fields.iter_mut().map(|(_, e)| e).collect(),
+            Expr::Constructor(_, content) => content.iter_mut().map(|b| b.as_mut()).collect(),
+            Expr::Match(s, arms, _) => std::iter::once(s.as_mut()).chain(arms.iter_mut().map(|a| &mut a.body)).collect(),
+            Expr::TestPattern(s, _, c, _) => std::iter::once(s.as_mut()).chain(c.iter_mut().map(|b| b.as_mut())).collect(),
         }
     }
 
@@ -460,7 +526,7 @@ impl Expr {
             | Expr::Duration(..)
             | Expr::Builtin(..)
             | Expr::Impossible(..) => {}
-            Expr::Var(name) => {
+            Expr::Var(name) | Expr::State(name, _) => {
                 if !bound.contains(&name) {
                     out.push(name)
                 }
@@ -569,6 +635,23 @@ impl ListOp {
                 v.extend(keys.iter().flatten());
                 v
             }
+        }
+    }
+
+    fn children_mut(&mut self) -> Vec<&mut Expr> {
+        match self {
+            ListOp::Concat(a, b) | ListOp::Contains(a, b) => vec![a, b],
+            ListOp::Exists(among, p) | ListOp::ForAll(among, p) | ListOp::Filter(among, p) | ListOp::Find(among, p) => {
+                among.lists.iter_mut().chain(std::iter::once(p)).collect()
+            }
+            ListOp::Map(among, filter, f) => among.lists.iter_mut().chain(filter.iter_mut()).chain(std::iter::once(f)).collect(),
+            ListOp::Fold(among, _, init, f) => among.lists.iter_mut().chain([init, f]).collect(),
+            ListOp::Sum(_, l) | ListOp::Count(l) => vec![l],
+            ListOp::Extremum { list, default, .. } => std::iter::once(list).chain(default.iter_mut()).collect(),
+            ListOp::ArgExtremum { among, weight, default, .. } => {
+                among.lists.iter_mut().chain(std::iter::once(weight)).chain(default.iter_mut()).collect()
+            }
+            ListOp::Sort { among, keys, .. } => among.lists.iter_mut().chain(keys.iter_mut().flatten()).collect(),
         }
     }
 

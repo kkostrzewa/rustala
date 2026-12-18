@@ -22,13 +22,14 @@ mod builtins;
 mod codegen;
 mod enums;
 mod parse;
+mod states;
 
 use proc_macro::TokenStream;
 
 #[proc_macro]
 pub fn rustala(input: TokenStream) -> TokenStream {
-    let program = syn::parse_macro_input!(input as ast::Program);
-    match codegen::generate(program) {
+    let mut program = syn::parse_macro_input!(input as ast::Program);
+    match states::lower(&mut program).and_then(|()| codegen::generate(program)) {
         Ok(tokens) => tokens.into(),
         Err(err) => err.to_compile_error().into(),
     }
