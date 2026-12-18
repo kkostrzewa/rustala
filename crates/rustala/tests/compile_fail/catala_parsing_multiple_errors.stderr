@@ -1,4 +1,4 @@
-error: expected `declaration` or `scope`
+error: expected `declaration`, `scope` or `metadata { ... }`
   --> tests/compile_fail/catala_parsing_multiple_errors.rs:13:5
    |
 13 |     definitoin i equals 3.0
