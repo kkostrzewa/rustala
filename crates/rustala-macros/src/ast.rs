@@ -407,6 +407,8 @@ pub enum Expr {
     /// `impossible`: evaluating it is an error, with the message of an
     /// `#[error.message = "..."]` attribute written before it.
     Impossible(Span, Option<String>),
+    /// `#[json = "..."] T`: the value of type `T` that the JSON text encodes.
+    Json(String, Type, Span),
     /// `assertion check in body`: an error if `check` is false, otherwise `body`.
     Assert(Box<Assertion>, Box<Expr>),
     /// `let x equals e in body`, or `let (x, y) equals e in body`.
@@ -556,6 +558,7 @@ impl Expr {
             | Expr::Duration(..)
             | Expr::Builtin(..)
             | Expr::Impossible(..)
+            | Expr::Json(..)
             | Expr::Var(_)
             | Expr::State(..) => vec![],
             Expr::Field(b, _) | Expr::AsStruct(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) | Expr::Convert(_, b, _) => vec![b],
@@ -586,6 +589,7 @@ impl Expr {
             | Expr::Duration(..)
             | Expr::Builtin(..)
             | Expr::Impossible(..)
+            | Expr::Json(..)
             | Expr::Var(_)
             | Expr::State(..) => vec![],
             Expr::Field(b, _) | Expr::AsStruct(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) | Expr::Convert(_, b, _) => vec![b],
@@ -615,7 +619,8 @@ impl Expr {
             | Expr::Date(..)
             | Expr::Duration(..)
             | Expr::Builtin(..)
-            | Expr::Impossible(..) => {}
+            | Expr::Impossible(..)
+            | Expr::Json(..) => {}
             Expr::Var(name) | Expr::State(name, _) => {
                 if !bound.contains(&name) {
                     out.push(name)

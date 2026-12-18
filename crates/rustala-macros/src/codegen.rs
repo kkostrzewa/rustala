@@ -343,11 +343,17 @@ pub fn generate(mut program: Program) -> Result<TokenStream> {
             }
         }
         out.extend(structure(s));
+        if jsonable(&Type::Named(s.name.clone()), &types, &mut Vec::new()) {
+            out.extend(struct_json(s));
+        }
         out.extend(struct_equal(s, &types));
         out.extend(struct_compare(s, &types));
     }
     for e in &enumerations[..own_enums] {
         out.extend(enums::enumeration(e, rust_type, docs_attr(&e.docs)));
+        if jsonable(&Type::Named(e.name.clone()), &types, &mut Vec::new()) {
+            out.extend(enum_json(e));
+        }
         out.extend(enum_equal(e, &types));
         out.extend(enum_compare(e, &types));
     }
@@ -750,6 +756,31 @@ fn uncomparable() -> TokenStream {
     quote!(return ::core::result::Result::Err(#rt::Error::UncomparableValues { file: site.file, line: site.line }))
 }
 
+/// Whether values of this type can be read from and written as JSON:
+/// anything but external types, which are written in Rust by hand.
+fn jsonable(ty: &Type, types: &Types, seen: &mut Vec<String>) -> bool {
+    match ty {
+        Type::Function(params, result) => params.iter().all(|(_, t)| jsonable(t, types, seen)) && jsonable(result, types, seen),
+        Type::Tuple(items) => items.iter().all(|t| jsonable(t, types, seen)),
+        Type::List(t) | Type::Optional(t) => jsonable(t, types, seen),
+        Type::Named(name) => {
+            let key = name.to_string();
+            if seen.contains(&key) {
+                return true;
+            }
+            seen.push(key.clone());
+            if let Some(s) = types.structs.get(&key) {
+                !s.external && s.fields.iter().all(|(_, t)| jsonable(t, types, seen))
+            } else if let Some(e) = types.enums.get(&key) {
+                e.cases.iter().all(|(_, t)| t.as_ref().is_none_or(|t| jsonable(t, types, seen)))
+            } else {
+                types.scope_outputs.get(&key).is_none_or(|outputs| outputs.iter().all(|t| jsonable(t, types, seen)))
+            }
+        }
+        _ => true,
+    }
+}
+
 /// Catala's `=` on a structure: field by field.
 fn struct_equal(s: &StructDecl, types: &Types) -> TokenStream {
     let rt = rt();
@@ -770,6 +801,111 @@ fn struct_equal(s: &StructDecl, types: &Types) -> TokenStream {
             fn equal(&self, other: &Self, site: #rt::ops::Site) -> ::core::result::Result<bool, #rt::Error> {
                 #(#checks)*
                 ::core::result::Result::Ok(true)
+            }
+        }
+    }
+}
+
+/// JSON for a structure: an object of its fields, in declaration order.
+fn struct_json(s: &StructDecl) -> TokenStream {
+    let names: Vec<&Ident> = s.fields.iter().map(|(f, _)| f).collect();
+    let types: Vec<TokenStream> = s.fields.iter().map(|(_, t)| rust_type(t)).collect();
+    object_json(&s.name, &s.name.to_string(), &names, &types, &[])
+}
+
+/// `FromJson` and `ToJson` for a structure, or a scope's inputs or outputs:
+/// `read` are the fields read from JSON (`context` ones are optional),
+/// `write` the fields written.
+fn object_json(name: &Ident, schema_name: &str, read: &[&Ident], types: &[TokenStream], context: &[&Ident]) -> TokenStream {
+    let write = read;
+    let rt = rt();
+    let keys: Vec<String> = read.iter().map(|f| f.to_string()).collect();
+    let reads = read.iter().zip(&keys).map(|(f, k)| {
+        if context.contains(f) {
+            quote!(#f: #rt::json::context_field(o, #k)?)
+        } else {
+            quote!(#f: #rt::json::field(o, #k)?)
+        }
+    });
+    let write_keys = write.iter().map(|f| f.to_string());
+    let required = read.iter().map(|f| !context.contains(f));
+    let what = format!("an object {name}");
+    quote! {
+        impl #rt::json::FromJson for #name {
+            fn from_json(value: &#rt::json::Value) -> ::core::result::Result<Self, #rt::json::JsonError> {
+                let o = #rt::json::object(value, #what)?;
+                #rt::json::no_other_fields(o, &[#(#keys),*])?;
+                ::core::result::Result::Ok(#name { #(#reads,)* })
+            }
+        }
+
+        impl #rt::json::ToJson for #name {
+            fn to_json(&self) -> #rt::json::Value {
+                #rt::json::object_of(::std::vec![#((#write_keys, #rt::json::ToJson::to_json(&self.#write)),)*])
+            }
+        }
+
+        impl #rt::json::JsonSchema for #name {
+            fn json_schema(d: &mut #rt::json::Map<::std::string::String, #rt::json::Value>) -> #rt::json::Value {
+                #rt::json::schema_ref(#schema_name, d, |d| {
+                    #rt::json::object_schema(::std::vec![#((#keys, <#types as #rt::json::JsonSchema>::json_schema(d), #required),)*])
+                })
+            }
+        }
+    }
+}
+
+/// JSON for an enumeration: `"Case"`, or `{"Case": content}`.
+fn enum_json(e: &EnumDecl) -> TokenStream {
+    let rt = rt();
+    let name = &e.name;
+    let enum_name = name.to_string();
+    let reads = e.cases.iter().map(|(case, content)| {
+        let key = case.to_string();
+        match content {
+            Some(_) => quote!(#key => #name::#case(#rt::json::case_content(#key, content)?)),
+            None => quote!(#key => { #rt::json::no_content(#key, content)?; #name::#case }),
+        }
+    });
+    let writes = e.cases.iter().map(|(case, content)| {
+        let key = case.to_string();
+        match content {
+            Some(_) => quote!(#name::#case(x) => #rt::json::case(#key, ::core::option::Option::Some(#rt::json::ToJson::to_json(x)))),
+            None => quote!(#name::#case => #rt::json::case(#key, ::core::option::Option::None)),
+        }
+    });
+    let schemas = e.cases.iter().map(|(case, content)| {
+        let key = case.to_string();
+        match content {
+            Some(t) => {
+                let t = rust_type(t);
+                quote!((#key, ::core::option::Option::Some(<#t as #rt::json::JsonSchema>::json_schema(d))))
+            }
+            None => quote!((#key, ::core::option::Option::None)),
+        }
+    });
+    quote! {
+        impl #rt::json::FromJson for #name {
+            fn from_json(value: &#rt::json::Value) -> ::core::result::Result<Self, #rt::json::JsonError> {
+                let (case, content) = #rt::json::read_case(value, #enum_name)?;
+                ::core::result::Result::Ok(match case {
+                    #(#reads,)*
+                    other => return ::core::result::Result::Err(#rt::json::unknown_case(other, #enum_name)),
+                })
+            }
+        }
+
+        impl #rt::json::ToJson for #name {
+            fn to_json(&self) -> #rt::json::Value {
+                match self {
+                    #(#writes,)*
+                }
+            }
+        }
+
+        impl #rt::json::JsonSchema for #name {
+            fn json_schema(d: &mut #rt::json::Map<::std::string::String, #rt::json::Value>) -> #rt::json::Value {
+                #rt::json::schema_ref(#enum_name, d, |d| #rt::json::enum_schema(::std::vec![#(#schemas,)*]))
             }
         }
     }
@@ -1211,6 +1347,34 @@ fn scope(
         TokenStream::new()
     };
 
+    let in_vars: Vec<&Ident> = decl.vars.iter().filter(|v| v.is_settable()).map(|v| v.field()).collect();
+    let context_vars: Vec<&Ident> = decl.vars.iter().filter(|v| v.is_settable() && v.context).map(|v| v.field()).collect();
+    let in_jsonable = decl.vars.iter().filter(|v| v.is_settable()).all(|v| jsonable(&v.ty, types, &mut Vec::new()));
+    let in_types: Vec<TokenStream> = decl.vars.iter().filter(|v| v.is_settable()).map(|v| rust_type(&v.ty)).collect();
+    let in_json = if in_jsonable {
+        object_json(&in_name, &format!("{}_in", decl.name), &in_vars, &in_types, &context_vars)
+    } else {
+        TokenStream::new()
+    };
+    let out_vars: Vec<&Ident> = decl
+        .vars
+        .iter()
+        .filter(|v| v.is_output())
+        .map(|v| v.field())
+        .chain(decl.subscopes.iter().filter(|s| s.output).map(|s| &s.name))
+        .collect();
+    let out_json = if jsonable(&Type::Named(decl.name.clone()), types, &mut Vec::new()) {
+        let out_types: Vec<TokenStream> = decl
+            .vars
+            .iter()
+            .filter(|v| v.is_output())
+            .map(|v| rust_type(&v.ty))
+            .chain(decl.subscopes.iter().filter(|s| s.output).map(|s| rust_type(&Type::Named(s.scope.clone()))))
+            .collect();
+        object_json(&out_name, &decl.name.to_string(), &out_vars, &out_types, &[])
+    } else {
+        TokenStream::new()
+    };
     Ok(quote! {
         #[doc = #in_doc]
         #[derive(Clone, Debug, PartialEq)]
@@ -1226,6 +1390,8 @@ fn scope(
         #[allow(non_camel_case_types)]
         pub type #scope_name = #out_name;
 
+        #in_json
+        #out_json
         #out_equal
 
         #fn_docs
@@ -1899,6 +2065,11 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::DecimalOf(inner, span) => {
             let inner = expr(inner, cx, locals)?;
             quote_spanned!(*span=> #rt::ops::decimal_of(&(#inner)))
+        }
+        Expr::Json(text, ty, span) => {
+            let ty = rust_type(ty);
+            let site = cx.site(*span);
+            fallible(quote_spanned!(*span=> #rt::json::literal::<#ty>(#text, #site)), *span)
         }
         Expr::Impossible(span, message) => {
             let message = optional_str(message);

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/rustala-runtime", "crates/rustala-macros", "crates/rustala"]
+members = ["crates/rustala-runtime", "crates/rustala-macros", "crates/rustala", "crates/rustala-transpile"]
 
 [workspace.package]
 edition = "2021"
@@ -11,3 +11,4 @@ license = "Apache-2.0"
 num-bigint = "0.4"
 num-rational = "0.4"
 num-traits = "0.2"
+serde_json = { version = "1", features = ["preserve_order"] }
