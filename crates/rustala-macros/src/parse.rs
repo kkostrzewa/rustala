@@ -226,21 +226,26 @@ impl Parse for Program {
         // `//!` comments: the document's preamble. Accepted and not used yet.
         doc_lines(&input.call(Attribute::parse_inner)?)?;
         let mut module = None;
+        let mut external = false;
         if peek_directive(input, "Module") {
             input.parse::<Token![>]>()?;
             kw(input, "Module")?;
             module = Some(Ident::parse_any(input)?);
+            if peek_kw(input, "external") {
+                kw(input, "external")?;
+                external = true;
+            }
         }
         let usings = parse_usings(input)?;
         let missing = usings.iter().map(|(real, _)| real).find(|real| !raw_interfaces.iter().any(|(n, _)| n == *real)).cloned();
         if missing.is_some() {
             input.parse::<proc_macro2::TokenStream>()?;
-            return Ok(Program { items: Vec::new(), module, usings, imports, interfaces, missing, public: Vec::new() });
+            return Ok(Program { items: Vec::new(), module, external, usings, imports, interfaces, missing, public: Vec::new() });
         }
         MODULES.with(|m| m.borrow_mut().aliases = usings.iter().map(|(r, a)| (a.to_string(), r.to_string())).collect());
         let mut public = Vec::new();
         let items = parse_items(input, &mut public)?;
-        Ok(Program { items, module, usings, imports, interfaces, missing, public })
+        Ok(Program { items, module, external, usings, imports, interfaces, missing, public })
     }
 }
 

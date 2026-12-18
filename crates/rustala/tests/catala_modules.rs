@@ -540,3 +540,195 @@ fn signature_only() {
     // derived: 0.25 * 2
     assert_eq!(signature_only_use::t(&signature_only_use::TIn {}).unwrap().x, dec("0.5"));
 }
+
+/// tests/modules/good/bool.catala_en
+mod bool {
+    use rustala::rustala;
+    rustala! {
+      > Module Bool
+
+      metadata {
+        declaration scope A:
+          input x content integer
+          input add_meaning_of_life content boolean
+          output out content integer
+      }
+
+      scope A:
+        definition out equals x
+        definition out under condition add_meaning_of_life consequence equals x + 42
+    }
+}
+
+/// tests/modules/good/test_case_bool.catala_en: the conflict is in the used
+/// module's definitions.
+mod test_case_bool {
+    use rustala::rustala;
+    rustala! {
+      > Using Bool
+
+      declaration scope A_test:
+        output aout scope Bool.A
+
+      scope A_test:
+        definition aout.x equals 22
+        definition aout.add_meaning_of_life equals true
+    }
+}
+
+#[test]
+fn test_case_bool() {
+    // Catala: conflict between multiple valid consequences (bool.catala_en lines 12 and 13)
+    match test_case_bool::a_test(&test_case_bool::A_testIn {}) {
+        Err(rustala::Error::Conflict { applicable, .. }) => assert_eq!(applicable.len(), 2),
+        other => panic!("expected a conflict, got {other:?}"),
+    }
+}
+
+/// tests/modules/good/spaced dir/spaced_mod.catala_en
+mod spaced_mod {
+    use rustala::rustala;
+    rustala! {
+      > Module Spaced_mod
+
+      metadata {
+        declaration answer content integer
+          equals 42
+      }
+    }
+}
+
+/// tests/modules/good/spaced dir/spaced_use.catala_en
+mod spaced_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Spaced_mod
+
+      declaration scope T:
+        output o content integer
+
+      scope T:
+        definition o equals Spaced_mod.answer
+    }
+}
+
+#[test]
+fn spaced_use() {
+    // Catala: o = 42
+    assert_eq!(spaced_use::t(&spaced_use::TIn {}).unwrap().o, 42.into());
+}
+
+/// tests/modules/good/prorata_external.catala_en: an external module. Its
+/// functions are written in Rust here, ported from Catala's
+/// tests/modules/good/ocaml/prorata_external.ml.
+mod prorata_external {
+    use rustala::runtime::ops::{add, div, mul, sub, Site};
+    use rustala::runtime::Rounding;
+    use rustala::{rustala, Error, Money};
+
+    rustala! {
+      > Module Prorata_external external
+
+      metadata {
+        // Trivial algorithm that cumulates all rounding errors to the last element
+        declaration prorata content list of money
+          depends on amount content money,
+                     weights content list of money
+        // Another algorithm that distributes errors along the way
+        declaration prorata2 content list of money
+          depends on amount content money,
+                     weights content list of money
+      }
+    }
+
+    fn site() -> Site {
+        Site::new(Rounding::Abort, file!(), line!())
+    }
+
+    fn total(weights: &[Money]) -> Result<Money, Error> {
+        weights.iter().try_fold(Money::from_cents(0), |acc, w| add(&acc, w, site()))
+    }
+
+    pub fn prorata(amount: Money, weights: Vec<Money>) -> Result<Vec<Money>, Error> {
+        let w_total = total(&weights)?;
+        let mut rem = amount.clone();
+        let mut out = Vec::new();
+        for w in &weights {
+            let r = mul(&amount, &div(w, &w_total, site())?, site())?;
+            rem = sub(&rem, &r, site())?;
+            out.push(r);
+        }
+        if let Some(last) = out.last_mut() {
+            *last = add(last, &rem, site())?;
+        }
+        Ok(out)
+    }
+
+    pub fn prorata2(amount: Money, weights: Vec<Money>) -> Result<Vec<Money>, Error> {
+        let (mut rem_amount, mut rem_weights) = (amount, total(&weights)?);
+        let mut out = Vec::new();
+        for w in &weights {
+            let r = mul(&rem_amount, &div(w, &rem_weights, site())?, site())?;
+            rem_amount = sub(&rem_amount, &r, site())?;
+            rem_weights = sub(&rem_weights, w, site())?;
+            out.push(r);
+        }
+        Ok(out)
+    }
+}
+
+/// tests/modules/good/prorata_syntax.catala_en
+mod prorata_syntax {
+    use rustala::rustala;
+    rustala! {
+      > Using Prorata_external as Ext
+
+      declaration structure HouseholdMember:
+        data birthdate content date
+        data revenue content money
+
+      declaration structure HouseholdMemberTaxed:
+        data member content HouseholdMember
+        data tax content money
+
+      declaration individual_tax_amount content list of HouseholdMemberTaxed
+        depends on members content list of HouseholdMember,
+                   tax_to_distribute content money
+        equals
+        let revenues equals map each member among members to member.revenue  in
+        let distributed_tax equals Ext.prorata of tax_to_distribute, revenues in
+        map each (member, tax_amount) among (members, distributed_tax) to
+        HouseholdMemberTaxed {
+          -- member: member
+          -- tax: tax_amount
+        }
+
+      declaration scope S:
+        output result content list of HouseholdMemberTaxed
+
+      scope S:
+        definition result equals
+        individual_tax_amount of
+          [ HouseholdMember { -- birthdate: |2000-01-01| -- revenue: $10000 };
+            HouseholdMember { -- birthdate: |2000-01-02| -- revenue: $1000 };
+            HouseholdMember { -- birthdate: |2000-01-02| -- revenue: $100 } ],
+          $300
+    }
+}
+
+#[test]
+fn prorata_syntax() {
+    // Catala: taxes $270.27, $27.03, $2.70
+    let out = prorata_syntax::s(&prorata_syntax::SIn {}).unwrap();
+    let taxes: Vec<Money> = out.result.iter().map(|m| m.tax.clone()).collect();
+    assert_eq!(taxes, vec![Money::from_cents(27_027), Money::from_cents(2_703), Money::from_cents(270)]);
+}
+
+#[test]
+fn prorata2() {
+    // derived: errors spread along the way; the parts still sum to the amount.
+    let weights = vec![Money::from_cents(1_000_000), Money::from_cents(100_000), Money::from_cents(10_000)];
+    let parts = prorata_external::prorata2(Money::from_cents(30_000), weights).unwrap();
+    let sum: i64 = parts.iter().map(|m| i64::try_from(m.cents().clone()).unwrap()).sum();
+    assert_eq!(sum, 30_000);
+}

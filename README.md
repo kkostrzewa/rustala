@@ -78,7 +78,9 @@ construct for construct.
   alone when no type of the block has it). As in Catala, a module exports
   only what it declares inside `metadata { ... }` (Catala's ```catala-metadata
   blocks); a top-level definition can be exported as a signature alone,
-  `declaration x content t`, with its `equals` outside the metadata
+  `declaration x content t`, with its `equals` outside the metadata. `> Module Name external` declares only signatures, and the
+  functions are written by hand in Rust next to the block:
+  `pub fn f(a: A, b: B) -> Result<R, rustala::Error>`
 - Variable states: a scope variable declared with `state a state b ...` after
   its type, each state defined with `definition x state a ...` (or `rule x
   state a ...`). In a definition of a later state, `x` is the previous state;
