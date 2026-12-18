@@ -4643,7 +4643,7 @@ mod array_find {
     }
 }
 
-/// tests/array/good/sort2.catala_en, o4 and o5 adapted (see below).
+/// tests/array/good/sort2.catala_en, o4 adapted (see below).
 mod array_sort2 {
     use super::*;
     rustala! {
@@ -4665,14 +4665,11 @@ mod array_sort2 {
         // for Rust to pick. `of 0` is the same constant key.
         definition o4 equals
           sort all (a, n) among [(Absent, 4); (Absent, 2); (Absent, 3)] in increasing order of 0
-        // Catala's o5 binds the sort above with `let bla equals ... in []`
-        // and never uses it. Nothing fixes the type inside `Absent` then,
-        // which Rust must know, so here `bla` has the output's type.
         definition o5 equals
           let bla equals
             sort all (a, n) among [(Absent, 4); (Absent, 2); (Absent, 3)] in increasing order of a
           in
-          list of x among bla such that false
+          []
     }
 
     #[test]
