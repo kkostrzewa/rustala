@@ -132,6 +132,11 @@ impl<'a> Types<'a> {
                 _ => None,
             },
             Expr::Constructor(c, _) => self.resolve(c).ok().map(|(decl, _)| Type::Named(decl.name.clone())),
+            Expr::Call(f, ..) => match self.static_type(f, vars, locals)? {
+                Type::Function(_, result) => Some(*result),
+                _ => None,
+            },
+            Expr::DecimalOf(..) => Some(Type::Decimal),
             _ => None,
         }
     }

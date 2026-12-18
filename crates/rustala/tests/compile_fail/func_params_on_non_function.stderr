@@ -1,0 +1,5 @@
+error: `y` is not a function (it has no `depends on`), so its definition takes no parameters
+ --> tests/compile_fail/func_params_on_non_function.rs:5:16
+  |
+5 |     definition y of x equals x
+  |                ^

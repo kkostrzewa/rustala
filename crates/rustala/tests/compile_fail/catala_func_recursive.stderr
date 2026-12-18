@@ -1,0 +1,5 @@
+error: The variable f is used in one of its definitions (Catala doesn't support recursion).
+ --> tests/compile_fail/catala_func_recursive.rs:9:30
+  |
+9 |     definition f of x equals f of x + 1
+  |                              ^

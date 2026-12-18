@@ -17,7 +17,7 @@ const KEYWORDS: &[&str] = &[
     "declaration", "structure", "scope", "data", "content", "input", "internal", "output", "context",
     "label", "exception", "definition", "rule", "under", "condition", "consequence", "equals", "fulfilled",
     "if", "then", "else", "and", "or", "not", "true", "false", "enumeration", "match", "with", "pattern",
-    "anything", "impossible", "let", "in", "of",
+    "anything", "impossible", "let", "in", "of", "depends",
 ];
 
 fn peek_kw(input: ParseStream, kw: &str) -> bool {
@@ -149,6 +149,46 @@ fn parse_type(input: ParseStream) -> Result<Type> {
     })
 }
 
+/// `content T`'s type, followed by `depends on x content A, y content B` for
+/// a function. The parameters may also be written in parentheses.
+fn parse_content(input: ParseStream) -> Result<Type> {
+    let ty = parse_type(input)?;
+    parse_depends_on(input, ty)
+}
+
+fn parse_depends_on(input: ParseStream, result: Type) -> Result<Type> {
+    if !peek_kw(input, "depends") {
+        return Ok(result);
+    }
+    Ident::parse_any(input)?;
+    kw(input, "on")?;
+    let params = if input.peek(syn::token::Paren) {
+        let content;
+        syn::parenthesized!(content in input);
+        let params = parse_params(&content)?;
+        if !content.is_empty() {
+            return Err(content.error("expected `,` or `)`"));
+        }
+        params
+    } else {
+        parse_params(input)?
+    };
+    Ok(Type::Function(params, Box::new(result)))
+}
+
+fn parse_params(input: ParseStream) -> Result<Vec<(Ident, Type)>> {
+    let mut params = Vec::new();
+    loop {
+        let param = name(input, "a parameter name")?;
+        kw(input, "content")?;
+        params.push((param, parse_type(input)?));
+        if !input.peek(Token![,]) {
+            return Ok(params);
+        }
+        input.parse::<Token![,]>()?;
+    }
+}
+
 fn parse_structure(input: ParseStream, docs: Vec<String>) -> Result<StructDecl> {
     kw(input, "structure")?;
     let name = name(input, "a structure name")?;
@@ -158,7 +198,7 @@ fn parse_structure(input: ParseStream, docs: Vec<String>) -> Result<StructDecl> 
         kw(input, "data")?;
         let field = self::name(input, "a field name")?;
         kw(input, "content")?;
-        fields.push((field, parse_type(input)?));
+        fields.push((field, parse_content(input)?));
     }
     Ok(StructDecl { docs, name, fields })
 }
@@ -323,10 +363,10 @@ fn parse_scope_decl(input: ParseStream, docs: Vec<String>) -> Result<ScopeDecl> 
         let var = self::name(input, "a variable name")?;
         let (ty, condition) = if peek_kw(input, "condition") {
             kw(input, "condition")?;
-            (Type::Boolean, true)
+            (parse_depends_on(input, Type::Boolean)?, true)
         } else {
             kw(input, "content")?;
-            (parse_type(input)?, false)
+            (parse_content(input)?, false)
         };
         vars.push(ScopeVar { kind, context, condition, input_output, name: var, ty });
     }
@@ -378,6 +418,17 @@ fn parse_def(input: ParseStream) -> Result<Def> {
         input.parse::<Token![.]>()?;
         subscope = Some(std::mem::replace(&mut variable, name(input, "a variable of the sub-scope")?));
     }
+    let params = if peek_kw(input, "of") {
+        kw(input, "of")?;
+        let mut params = vec![name(input, "a parameter name")?];
+        while input.peek(Token![,]) {
+            input.parse::<Token![,]>()?;
+            params.push(name(input, "a parameter name")?);
+        }
+        Some(params)
+    } else {
+        None
+    };
     let condition = if peek_kw(input, "under") {
         kw(input, "under")?;
         kw(input, "condition")?;
@@ -401,10 +452,11 @@ fn parse_def(input: ParseStream) -> Result<Def> {
         kw(input, "equals")?;
         parse_expr(input)?
     };
-    Ok(Def { label, exception, subscope, variable, condition, consequence, span })
+    Ok(Def { label, exception, subscope, variable, params, condition, consequence, span })
 }
 
-// Expressions, loosest binding first: or, and, not, comparison, + -, * /, unary minus, field access.
+// Expressions, loosest binding first: or, and, not, comparison, + -, * /,
+// unary minus, function call (`f of x`), field access.
 
 fn parse_expr(input: ParseStream) -> Result<Expr> {
     if peek_kw(input, "if") {
@@ -579,6 +631,17 @@ fn parse_unary(input: ParseStream) -> Result<Expr> {
             expr = Expr::Field(Box::new(expr), field);
         }
     }
+    // `f of a, b`: arguments bind tighter than `*`, as in Catala, so
+    // `f of x + 1` is `(f of x) + 1`.
+    if peek_kw(input, "of") {
+        let span = kw(input, "of")?;
+        let mut args = vec![parse_unary(input)?];
+        while input.peek(Token![,]) {
+            input.parse::<Token![,]>()?;
+            args.push(parse_unary(input)?);
+        }
+        expr = Expr::Call(Box::new(expr), args, span);
+    }
     Ok(expr)
 }
 
@@ -616,6 +679,15 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
             Vec::new()
         };
         return Ok(Expr::ScopeCall(scope, args, span));
+    }
+    if peek_kw(input, "decimal") {
+        let fork = input.fork();
+        Ident::parse_any(&fork)?;
+        if peek_kw(&fork, "of") {
+            let span = Ident::parse_any(input)?.span();
+            kw(input, "of")?;
+            return Ok(Expr::DecimalOf(Box::new(parse_unary(input)?), span));
+        }
     }
     if peek_uident(input) && input.peek2(syn::token::Brace) {
         let name = Ident::parse_any(input)?;

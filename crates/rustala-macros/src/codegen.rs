@@ -36,6 +36,122 @@ fn rust_type(ty: &Type) -> TokenStream {
             let types = types.iter().map(rust_type);
             quote!((#(#types),*))
         }
+        Type::Function(params, result) => {
+            let argument = argument_type(params);
+            let result = rust_type(result);
+            quote!(#rt::Func<#argument, #result>)
+        }
+    }
+}
+
+/// A function's argument: the parameter's type, or a tuple of several.
+fn argument_type(params: &[(Ident, Type)]) -> TokenStream {
+    match params {
+        [(_, ty)] => rust_type(ty),
+        _ => {
+            let types = params.iter().map(|(_, ty)| rust_type(ty));
+            quote!((#(#types),*))
+        }
+    }
+}
+
+/// The type of a scope variable in `ScopeIn`. A `context` variable is
+/// optional; a `context` function returns `None` for the arguments where the
+/// caller's definitions do not apply, so that the scope's own apply instead.
+fn in_type(var: &ScopeVar) -> TokenStream {
+    let ty = rust_type(&var.ty);
+    match (&var.ty, var.context) {
+        (Type::Function(params, result), true) => {
+            let rt = rt();
+            let argument = argument_type(params);
+            let result = rust_type(result);
+            quote!(::core::option::Option<#rt::Func<#argument, ::core::option::Option<#result>>>)
+        }
+        (_, true) => quote!(::core::option::Option<#ty>),
+        (_, false) => ty,
+    }
+}
+
+/// The closure parameter for a function's parameters: `x` or `(x, y)`, and
+/// the expression that rebuilds the argument from them.
+fn param_pattern(names: &[Ident]) -> (TokenStream, TokenStream) {
+    match names {
+        [name] => (quote!(#name), quote!(#name.clone())),
+        _ => (quote!((#(#names),*)), quote!((#(#names.clone()),*))),
+    }
+}
+
+/// Bindings that copy the variables a function reads into the function, so
+/// that it can outlive the scope's computation.
+fn captures(defs: &[Located], cx: &Cx) -> TokenStream {
+    let mut reads = Vec::new();
+    for l in defs {
+        l.def.reads(&mut reads);
+    }
+    let mut names: Vec<&Ident> = Vec::new();
+    for r in reads {
+        let known = cx.vars.contains_key(&r.to_string()) || cx.subs.contains_key(&r.to_string());
+        if known && !names.contains(&r) {
+            names.push(r);
+        }
+    }
+    quote!(#(let #names = #names.clone();)*)
+}
+
+/// The parameters as locals of a function's definitions, with their types.
+fn param_locals(ty: &Type) -> Vec<Local> {
+    match ty {
+        Type::Function(params, _) => {
+            params.iter().map(|(name, ty)| Local { name: name.clone(), ty: Some(ty.clone()) }).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// A definition of a function must name the declared parameters; a definition
+/// of anything else has none.
+fn check_params(var: &ScopeVar, def: &Def) -> Result<()> {
+    match (var.ty.as_function(), &def.params) {
+        (None, None) => Ok(()),
+        (Some((declared, _)), Some(params)) => {
+            if declared.len() != params.len() {
+                let mut err = Error::new(
+                    def.variable.span(),
+                    format!(
+                        "`{}` has {} parameter(s) but this definition names {}",
+                        var.name,
+                        declared.len(),
+                        params.len()
+                    ),
+                );
+                err.combine(Error::new(var.name.span(), "declared here"));
+                return Err(err);
+            }
+            for ((declared, _), param) in declared.iter().zip(params) {
+                if declared != param {
+                    let mut err = Error::new(
+                        param.span(),
+                        format!(
+                            "Function argument name mismatch between declaration ('{declared}') and definition ('{param}')."
+                        ),
+                    );
+                    err.combine(Error::new(declared.span(), "Argument declared here"));
+                    return Err(err);
+                }
+            }
+            Ok(())
+        }
+        (Some((declared, _)), None) => {
+            let names: Vec<String> = declared.iter().map(|(n, _)| n.to_string()).collect();
+            Err(Error::new(
+                def.variable.span(),
+                format!("`{}` is a function: define it with `definition {} of {} ...`", var.name, var.name, names.join(", ")),
+            ))
+        }
+        (None, Some(_)) => Err(Error::new(
+            def.variable.span(),
+            format!("`{}` is not a function (it has no `depends on`), so its definition takes no parameters", var.name),
+        )),
     }
 }
 
@@ -272,12 +388,9 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types, scopes: &HashM
                     var
                 }
             };
-            if var.condition && !matches!(def.consequence, Expr::Bool(..)) {
-                return Err(Error::new(
-                    def.variable.span(),
-                    format!("`{}` is a condition: define it with `rule {} ... fulfilled`", def.variable, def.variable),
-                ));
-            }
+            check_params(var, def)?;
+            // A condition can also be given by `definition c equals e`, as
+            // Catala's tests/scope/good/subscope_function_arg_not_defined2 does.
             let located = Located { def, law: law.clone() };
             match &def.subscope {
                 Some(sub) => by_sub.entry(sub.to_string()).or_default().entry(def.variable.to_string()).or_default().push(located),
@@ -306,10 +419,7 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types, scopes: &HashM
     let reads_of = |defs: &[Located]| -> Vec<String> {
         let mut reads = Vec::new();
         for l in defs {
-            if let Some(c) = &l.def.condition {
-                c.variables(&mut reads);
-            }
-            l.def.consequence.variables(&mut reads);
+            l.def.reads(&mut reads);
         }
         reads.into_iter().map(|r| r.to_string()).collect()
     };
@@ -355,10 +465,7 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types, scopes: &HashM
                 for (var, defs) in by_sub.get(&s.name.to_string()).into_iter().flatten() {
                     let mut idents = Vec::new();
                     for l in defs {
-                        if let Some(c) = &l.def.condition {
-                            c.variables(&mut idents);
-                        }
-                        l.def.consequence.variables(&mut idents);
+                        l.def.reads(&mut idents);
                     }
                     if let Some(own) = idents.iter().find(|i| ***i == s.name) {
                         return Err(Error::new(
@@ -382,6 +489,18 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types, scopes: &HashM
         }
         deps.insert(node.name().to_string(), names);
     }
+    for (var, defs) in &by_var {
+        for l in defs {
+            let mut reads = Vec::new();
+            l.def.reads(&mut reads);
+            if let Some(own) = reads.iter().find(|r| r.to_string() == *var) {
+                return Err(Error::new(
+                    own.span(),
+                    format!("The variable {var} is used in one of its definitions (Catala doesn't support recursion)."),
+                ));
+            }
+        }
+    }
     let order = evaluation_order(decl, computed, &deps)?;
 
     let in_name = format_ident!("{}In", decl.name);
@@ -389,12 +508,8 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types, scopes: &HashM
     let fn_name = snake_case(&decl.name);
     let in_fields = decl.vars.iter().filter(|v| v.is_settable()).map(|v| {
         let name = &v.name;
-        let ty = rust_type(&v.ty);
-        if v.context {
-            quote!(pub #name: ::core::option::Option<#ty>)
-        } else {
-            quote!(pub #name: #ty)
-        }
+        let ty = in_type(v);
+        quote!(pub #name: #ty)
     });
     let mut out_fields: Vec<TokenStream> = decl
         .vars
@@ -428,9 +543,14 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types, scopes: &HashM
         let name = &var.name;
         let name_str = name.to_string();
         let ty = rust_type(&var.ty);
+        if var.ty.as_function().is_some() {
+            let value = function_value(var, by_var.get(&name_str).map(|d| d.as_slice()), &cx)?;
+            computations.push(quote! { let #name: #ty = #value; });
+            continue;
+        }
         let defined = match by_var.get(&name_str) {
             Some(defs) => {
-                let mut tree = definition_tree(&name_str, defs, &cx)?;
+                let mut tree = definition_tree(&name_str, defs, &cx, &[])?;
                 if var.condition {
                     tree = false_by_default(tree, var.name.span());
                 }
@@ -505,6 +625,55 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types, scopes: &HashM
     })
 }
 
+/// A function variable of the scope: a closure that evaluates the variable's
+/// definitions for its argument. A `context` function first asks the
+/// caller's function, which returns `None` where none of the caller's
+/// definitions applies.
+fn function_value(var: &ScopeVar, defs: Option<&[Located]>, cx: &Cx) -> Result<TokenStream> {
+    let rt = rt();
+    let name = &var.name;
+    let name_str = name.to_string();
+    let (params, result) = var.ty.as_function().unwrap();
+    let names: Vec<Ident> = params.iter().map(|(n, _)| n.clone()).collect();
+    let (pattern, argument) = param_pattern(&names);
+    let argument_ty = argument_type(params);
+    let result_ty = rust_type(result);
+    let body = match defs {
+        Some(defs) => {
+            let mut tree = definition_tree(&name_str, defs, cx, &param_locals(&var.ty))?;
+            if var.condition {
+                tree = false_by_default(tree, var.name.span());
+            }
+            quote!(#rt::resolve(#name_str, &#tree))
+        }
+        None if var.condition => quote!(::core::result::Result::Ok(false)),
+        None => quote!(::core::result::Result::Err(#rt::Error::NoDefinitionApplies { variable: #name_str })),
+    };
+    let captures = defs.map(|d| captures(d, cx)).unwrap_or_default();
+    let (overridden, ask_caller) = if var.context {
+        (
+            quote!(let caller = input.#name.clone();),
+            quote! {
+                if let ::core::option::Option::Some(caller) = &caller {
+                    if let ::core::option::Option::Some(value) = caller.call(#argument)? {
+                        return ::core::result::Result::Ok(value);
+                    }
+                }
+            },
+        )
+    } else {
+        (quote!(), quote!())
+    };
+    Ok(quote! {{
+        #captures
+        #overridden
+        #rt::Func::new(move |#pattern: #argument_ty| -> ::core::result::Result<#result_ty, #rt::Error> {
+            #ask_caller
+            #body
+        })
+    }})
+}
+
 /// `let sub: Callee = callee(&CalleeIn { ... })?;`, with each input from the
 /// caller's `definition sub.x ...`.
 fn subscope_call(sub: &SubScope, callee: &ScopeDecl, defs: Option<&BTreeMap<String, Vec<Located>>>, cx: &Cx) -> Result<TokenStream> {
@@ -516,9 +685,36 @@ fn subscope_call(sub: &SubScope, callee: &ScopeDecl, defs: Option<&BTreeMap<Stri
         let value = match defs.and_then(|d| d.get(&var.name.to_string())) {
             None if var.context => quote!(::core::option::Option::None),
             // Required inputs were checked above: this is an input condition.
+            None if var.ty.as_function().is_some() => quote!(#rt::Func::new(|_| ::core::result::Result::Ok(false))),
             None => quote!(false),
+            Some(defs) if var.ty.as_function().is_some() => {
+                let (params, result) = var.ty.as_function().unwrap();
+                let names: Vec<Ident> = params.iter().map(|(n, _)| n.clone()).collect();
+                let (pattern, _) = param_pattern(&names);
+                let argument_ty = argument_type(params);
+                let result_ty = rust_type(result);
+                let mut tree = definition_tree(&qualified, defs, cx, &param_locals(&var.ty))?;
+                let captures = captures(defs, cx);
+                let (body, result_ty) = if var.context {
+                    (quote!(#rt::resolve_optional(#qualified, &#tree)), quote!(::core::option::Option<#result_ty>))
+                } else {
+                    if var.condition {
+                        tree = false_by_default(tree, var.name.span());
+                    }
+                    (quote!(#rt::resolve(#qualified, &#tree)), result_ty)
+                };
+                let function = quote! {{
+                    #captures
+                    #rt::Func::new(move |#pattern: #argument_ty| -> ::core::result::Result<#result_ty, #rt::Error> { #body })
+                }};
+                if var.context {
+                    quote!(::core::option::Option::Some(#function))
+                } else {
+                    function
+                }
+            }
             Some(defs) => {
-                let tree = definition_tree(&qualified, defs, cx)?;
+                let tree = definition_tree(&qualified, defs, cx, &[])?;
                 if var.context {
                     // The callee's own definitions apply when none of the caller's does.
                     quote!(#rt::resolve_optional(#qualified, &#tree)?)
@@ -592,7 +788,7 @@ fn group_of(l: &Located) -> GroupId {
 
 /// The `Group` tree for one variable, after checking its labels and exceptions
 /// the way Catala does.
-fn definition_tree(variable: &str, defs: &[Located], cx: &Cx) -> Result<TokenStream> {
+fn definition_tree(variable: &str, defs: &[Located], cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
     let rt = rt();
 
     // Groups in order of first appearance, with their definitions and parent.
@@ -688,11 +884,11 @@ fn definition_tree(variable: &str, defs: &[Located], cx: &Cx) -> Result<TokenStr
         let info = quote_spanned! {l.def.span=>
             #rt::SourceInfo { label: #label, law: #law, file: file!(), line: line!() }
         };
-        let consequence = expr(&l.def.consequence, cx, &[])?;
+        let consequence = expr(&l.def.consequence, cx, locals)?;
         let key = consequence.to_string();
         Ok(match &l.def.condition {
             Some(condition) => {
-                let condition = expr(condition, cx, &[])?;
+                let condition = expr(condition, cx, locals)?;
                 quote!(#rt::Definition::new(#info, #key, || ::core::result::Result::Ok(#condition), || ::core::result::Result::Ok(#consequence)))
             }
             None => quote!(#rt::Definition::always(#info, #key, || ::core::result::Result::Ok(#consequence))),
@@ -884,6 +1080,33 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let patterns = alternatives.iter().map(|a| a.tokens());
             quote!((match #scrutinee { #(#patterns)|* => #then, _ => false }))
         }
+        Expr::Call(function, args, span) => {
+            if let Some(ty) = cx.types.static_type(function, cx.vars, locals) {
+                let Some((params, _)) = ty.as_function() else {
+                    return Err(Error::new(*span, format!("this is not a function: its type is {ty}")));
+                };
+                if params.len() != args.len() {
+                    return Err(Error::new(
+                        *span,
+                        format!("this function takes {} argument(s) but is given {}", params.len(), args.len()),
+                    ));
+                }
+            }
+            let function = expr(function, cx, locals)?;
+            let args = args.iter().map(|a| expr(a, cx, locals)).collect::<Result<Vec<_>>>()?;
+            let argument = if args.len() == 1 { quote!(#(#args)*) } else { quote!((#(#args),*)) };
+            // Not `?`, for the same reason as division.
+            quote_spanned! {*span=>
+                (match (#function).call(#argument) {
+                    ::core::result::Result::Ok(value) => value,
+                    ::core::result::Result::Err(e) => return ::core::result::Result::Err(e),
+                })
+            }
+        }
+        Expr::DecimalOf(inner, span) => {
+            let inner = expr(inner, cx, locals)?;
+            quote_spanned!(*span=> #rt::ops::decimal_of(&(#inner)))
+        }
         Expr::Impossible(span) => quote_spanned! {*span=>
             return ::core::result::Result::Err(#rt::Error::Impossible { file: file!(), line: line!() })
         },
@@ -904,6 +1127,7 @@ fn check_output(callee: &ScopeDecl, field: &Ident) -> Result<()> {
 
 /// `output of Scope with { -- x: e ... }`, checked the way Catala does.
 fn scope_call(scope: &Ident, args: &[(Ident, Expr)], span: proc_macro2::Span, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
+    let rt = rt();
     let Some(callee) = cx.scopes.get(&scope.to_string()) else {
         return Err(Error::new(scope.span(), format!("scope `{scope}` is not declared")));
     };
@@ -942,13 +1166,14 @@ fn scope_call(scope: &Ident, args: &[(Ident, Expr)], span: proc_macro2::Span, cx
         let value = match args.iter().find(|(arg, _)| arg == name) {
             Some((_, e)) => {
                 let e = expr(e, cx, locals)?;
-                if var.context {
-                    quote!(::core::option::Option::Some(#e))
-                } else {
-                    e
+                match (&var.ty, var.context) {
+                    (Type::Function(..), true) => quote!(::core::option::Option::Some((#e).always_applies())),
+                    (_, true) => quote!(::core::option::Option::Some(#e)),
+                    (_, false) => e,
                 }
             }
             None if var.context => quote!(::core::option::Option::None),
+            None if var.ty.as_function().is_some() => quote!(#rt::Func::new(|_| ::core::result::Result::Ok(false))),
             None => quote!(false),
         };
         fields.push(quote!(#name: #value));

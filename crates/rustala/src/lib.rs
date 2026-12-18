@@ -11,4 +11,4 @@
 
 pub use rustala_macros::rustala;
 pub use rustala_runtime as runtime;
-pub use rustala_runtime::{Decimal, Error, Integer, Money};
+pub use rustala_runtime::{Decimal, Error, Func, Integer, Money};

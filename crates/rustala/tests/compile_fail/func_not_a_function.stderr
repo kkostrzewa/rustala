@@ -1,0 +1,5 @@
+error: this is not a function: its type is integer
+ --> tests/compile_fail/func_not_a_function.rs:7:27
+  |
+7 |     definition y equals x of 2
+  |                           ^^

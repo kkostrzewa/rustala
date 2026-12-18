@@ -46,6 +46,27 @@ pub fn div<A: Divide<B>, B>(a: &A, b: &B, file: &'static str, line: u32) -> Resu
     a.checked_divide(b).ok_or(Error::DivisionByZero { file, line })
 }
 
+/// `decimal of e`: Catala's conversion of an `integer` or `money` to `decimal`.
+pub trait ToDecimal {
+    fn to_decimal(&self) -> Decimal;
+}
+
+impl ToDecimal for BigInt {
+    fn to_decimal(&self) -> Decimal {
+        Decimal(BigRational::from_integer(self.clone()))
+    }
+}
+
+impl ToDecimal for Money {
+    fn to_decimal(&self) -> Decimal {
+        Decimal(BigRational::new(self.cents().clone(), BigInt::from(100)))
+    }
+}
+
+pub fn decimal_of<T: ToDecimal>(value: &T) -> Decimal {
+    value.to_decimal()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
