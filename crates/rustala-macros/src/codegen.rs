@@ -307,6 +307,7 @@ pub fn generate(mut program: Program) -> Result<TokenStream> {
         &structs.iter().chain(&stdlib_structs).collect::<Vec<_>>(),
         &enumerations.iter().chain(&stdlib_enums).collect::<Vec<_>>(),
     )?;
+    types.imported = enumerations[own_enums..].iter().map(|e| e.name.to_string()).collect();
     types.globals = topdefs.iter().map(|t| (t.name.to_string(), t.ty.clone())).collect();
     types.scope_outputs = decls
         .iter()
