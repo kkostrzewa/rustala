@@ -7,7 +7,8 @@
 //! `definition ... equals`; and expressions with arithmetic, comparisons,
 //! `and`/`or`/`not`, `if then else`, field access and integer, decimal,
 //! percent, money and boolean literals; enumerations and `match`; and
-//! scope calls, through sub-scopes or `output of`. The README lists the
+//! scope calls, through sub-scopes or `output of`; and functions declared
+//! with `depends on` and called with `f of x`. The README lists the
 //! whole subset.
 //!
 //! Generated code refers to `::rustala::runtime`, so use the macro through

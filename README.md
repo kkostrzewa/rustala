@@ -33,8 +33,9 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/arithmetic`, `tests/dec` and `tests/money` programs, and the sub-scope and `let` tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` and `tests/money` programs, and the sub-scope and `let` tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, ported (some of them) | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
+| `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
@@ -44,6 +45,12 @@ construct for construct.
 - `declaration enumeration` with `-- Case` and `-- Case content <type>` cases
 - `declaration scope` with `input`, `input output`, `internal`, `output`, `context` and
   `context output` variables, declared with `content <type>` or `condition`
+- Functions: a scope variable or structure field declared with
+  `content <type> depends on x content <type>[, y content <type>]` (or
+  `condition depends on ...`, or the parameters in parentheses), defined with
+  `definition f of x[, y] ...` or `rule f of x ...` (labels, exceptions and
+  conditions work as for any variable, and `definition sub.f of x ...` defines
+  a sub-scope's function), and called with `f of a[, b]`
 - Scope calls: sub-scopes declared with `sub scope Callee` (or `output sub scope Callee`),
   given inputs with `definition sub.x ...` (labels, exceptions and conditions work as for
   any variable) and read with `sub.y`; and the expression
@@ -55,7 +62,8 @@ construct for construct.
   `definition x equals e`, `definition x under condition c consequence equals e`
   and `rule x [under condition c consequence] [not] fulfilled`
 - Expressions: `+ - * /`, `= != < <= > >=`, `and or not`, `if then else`,
-  `let x equals e in e`, field access, structures `S { -- a: e -- b: e }`, and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`
+  `let x equals e in e`, field access, function calls `f of a, b`, `decimal of e`
+  (of an `integer` or `money`), structures `S { -- a: e -- b: e }`, and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`
 - Enumerations: constructors `Case`, `Enum.Case`, `Case content e`;
   `match e with pattern -- Case content x : ... -- A or B : ... -- anything : ...`;
   `e with pattern Case content x and <condition on x>`, also with `(A or B)`;
@@ -70,6 +78,11 @@ overrides the scope's definitions, `None` uses them.
 An enumeration becomes a Rust `enum` whose cases hold their content as one
 value: `-- Two content (money, integer)` is `Two((Money, Integer))`.
 Reaching `impossible` returns `Error::Impossible`.
+A function is a `rustala::Func<A, R>`, called from Rust with
+`f.call(argument)`, which returns `Result<R, Error>`; a function of several
+parameters takes them as a tuple, `f.call((a, b))`. In `ScopeIn`, a `context`
+function is `Option<Func<A, Option<R>>>`: the caller's function returns `None`
+for the arguments it leaves to the scope's own definitions.
 
 ## Semantics
 
@@ -90,6 +103,13 @@ These follow Catala and are checked against Catala's own tests
   callee's own definitions otherwise. An `input` condition the caller does
   not define is false; any other `input` must be defined by the caller.
   Errors in the callee, such as a conflict, are returned to the caller.
+- A function's definitions are evaluated when it is called, for that
+  argument: a conflict, a division by zero or no applicable definition is an
+  error of the call, not of the scope that defines the function. A caller's
+  definitions of a sub-scope's `context` function override the sub-scope's
+  own for the arguments where one of them applies, and only those. A function
+  passed with `output of S with { -- f: g }` applies to every argument.
+- A `condition` can also be defined with `definition c equals e`.
 
 Rule for compile-time checks: Rustala may reject at compile time a program that
 Catala would always reject when run, but must accept every program Catala runs
@@ -107,7 +127,12 @@ with no definition, or a definition of a sub-scope variable that is not an
 input or `context`; reading a variable that is not an output; a sub-scope
 used in the definition of its own inputs; a scope with the name of a structure
 or enumeration (its name is also its result type); and scopes that call each other in
-a cycle. For enumerations, the checks
+a cycle. For functions (tested in `compile_fail/catala_func_*.rs` and
+`func_*.rs`): a definition whose parameter names differ from the
+declaration's, a function used in its own definition (also checked for other
+variables), a function defined without `of` or a variable with it, and
+calling something that is not a function or with the wrong number of
+arguments. For enumerations, the checks
 Catala makes before running (each tested in `compile_fail/catala_enum_*.rs`):
 an enumeration with no cases or a case declared twice; an unknown or ambiguous
 constructor; a constructor of one enumeration in a `match` or `with pattern`
@@ -119,10 +144,12 @@ alternatives of an or-pattern. Rust's type checker catches type errors
 (`integer * decimal`), and the error points at the operator, but the message
 names Rust types such as `BigInt`.
 
-Not supported yet: `assertion`, structure literals, lists, `optional`
-(`Present`/`Absent`), dates and durations, calling one scope from another,
-`decimal of`, `integer of` and other conversions, and attributes such as
-`#[error.message = "..."]` on `impossible`.
+Not supported yet: `assertion`, lists, `optional` (`Present`/`Absent`),
+dates and durations, top-level definitions (`declaration f content ...
+depends on ... equals ...` outside a scope), `integer of` and the other
+conversions besides `decimal of`, and attributes such as
+`#[error.message = "..."]` on `impossible`. Comparing two functions with `=`
+compiles (true only when they are the same value), though Catala rejects it.
 
 ## Differences from Catala syntax
 
@@ -142,7 +169,6 @@ already misread the same way.
 ## Open questions
 
 - Can one scope be split across several `rustala!` blocks or files? Today a scope's blocks must all be in one `rustala!` call.
-- Division by zero panics; Catala reports it as an error.
 - `integer` is `BigInt` directly, so type errors mention `BigInt`. A newtype would read better.
 - Money rounding: implemented as round to the cent, halves away from zero. Check against the Catala reference.
 - Dates and durations: not implemented. Catala's month arithmetic has explicit rounding modes.

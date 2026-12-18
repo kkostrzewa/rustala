@@ -2,7 +2,7 @@
 //!
 //! Source: https://github.com/CatalaLang/catala (Apache-2.0), commit
 //! a7142e887b2e3d72ea75768249263248944abc54, folders `tests/exception`,
-//! `tests/default`, `tests/enum`, `tests/scope`, the division tests in
+//! `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, the division tests in
 //! `tests/arithmetic`, `tests/dec` and `tests/money`, and the sub-scope tests
 //! in `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`.
 //! Each module names the file it ports.
@@ -1656,5 +1656,409 @@ mod let_in2 {
     #[test]
     fn catala() {
         assert!(s(&SIn { a: None }).unwrap().a);
+    }
+}
+
+fn decimal(text: &str) -> Decimal {
+    text.parse().unwrap()
+}
+
+/// tests/func/good/func.catala_en: a `context` function, redefined by the
+/// calling scope.
+mod func {
+    use super::*;
+    rustala! {
+      /// ## Article
+      declaration scope S:
+        context f content integer depends on x content integer
+        context b content boolean
+        context output out content integer
+
+      declaration scope R:
+        s scope S
+        context output r content integer
+
+      scope S:
+        definition f of x under condition (x >= x) consequence equals x + x
+        definition f of x under condition not b consequence equals x * x
+        definition b equals false
+        definition out equals f of 5
+
+      scope R:
+        definition s.f of x equals x + x * x
+        definition r equals s.out
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(r(&RIn { r: None }).unwrap().r, 30.into());
+    }
+
+    /// tests/func/bad/bad_func.catala_en runs the same program's scope `S`,
+    /// where both definitions of `f` apply. Catala: a conflict between lines
+    /// 14 and 15, the two definitions.
+    #[test]
+    fn catala_bad_func() {
+        let err = s(&SIn { f: None, b: None, out: None }).unwrap_err();
+        let lines = conflict_lines(err);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[1], lines[0] + 1);
+    }
+}
+
+/// tests/func/good/closure_conversion.catala_en: a function reading an input
+/// of its scope, and a function passed to another scope.
+mod closure_conversion {
+    use super::*;
+    rustala! {
+      /// ## Article
+      declaration scope S:
+        internal f content integer depends on y content integer
+        input x content boolean
+        output z content integer
+
+      scope S:
+        definition f of y equals if x then y else - y
+        definition z equals f of -1
+
+      declaration scope S2:
+        output dummy content boolean
+        input output cfun2 content decimal depends on x content integer
+
+      scope S2:
+        definition dummy equals false
+
+      declaration scope S2Use:
+        internal fun content decimal depends on y content integer
+        output o content S2
+
+      scope S2Use:
+        definition fun of y equals y / 2
+        definition o equals output of S2 with { -- cfun2: fun }
+    }
+
+    // Catala's test only compiles these; the values are derived.
+    #[test]
+    fn derived() {
+        assert_eq!(s(&SIn { x: true }).unwrap().z, (-1).into());
+        assert_eq!(s(&SIn { x: false }).unwrap().z, 1.into());
+        // Catala's `o` is a pair whose second element passes the top-level
+        // definition `fun2`, which Rustala does not support yet.
+        let o = s2_use(&S2UseIn {}).unwrap().o;
+        assert!(!o.dummy);
+        assert_eq!(o.cfun2.call(5.into()), Ok(decimal("2.5")));
+    }
+}
+
+/// tests/func/good/closure_return.catala_en: a function as a scope's output.
+mod closure_return {
+    use super::*;
+    rustala! {
+      /// ## Article
+      declaration scope S:
+        output f content integer depends on y content integer
+        input x content boolean
+
+      scope S:
+        definition f of y equals if x then y else - y
+    }
+
+    // derived: Catala's test only compiles it.
+    #[test]
+    fn derived() {
+        let f = s(&SIn { x: false }).unwrap().f;
+        assert_eq!(f.call(3.into()), Ok((-3).into()));
+        let f = s(&SIn { x: true }).unwrap().f;
+        assert_eq!(f.call(3.into()), Ok(3.into()));
+    }
+}
+
+/// tests/func/good/closure_through_scope.catala_en: calling a sub-scope's
+/// function output.
+mod closure_through_scope {
+    use super::*;
+    rustala! {
+      /// ## Article
+      declaration scope S:
+        output f content integer depends on y content integer
+        input x content boolean
+
+      declaration scope T:
+        s scope S
+        output y content integer
+
+      scope S:
+        definition f of y equals if x then y else - y
+
+      scope T:
+        definition s.x equals false
+        definition y equals s.f of 2
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(t(&TIn {}).unwrap().y, (-2).into());
+    }
+}
+
+/// tests/func/good/context_func.catala_en: a caller's definition of a
+/// `context` function that applies to some arguments only.
+mod context_func {
+    use super::*;
+    rustala! {
+      /// ## Test
+      declaration scope A:
+        context output f content integer depends on x content integer
+
+      declaration scope B:
+        input b content boolean
+        a scope A
+
+      scope A:
+        definition f of x equals x + 1
+
+      scope B:
+        definition a.f of x under condition b and x > 0 consequence equals x - 1
+    }
+
+    // Catala's test only compiles it (B has no outputs). The per-argument
+    // fallback it exercises is checked in tests/functions.rs.
+    #[test]
+    fn derived() {
+        let f = a(&AIn { f: None }).unwrap().f;
+        assert_eq!(f.call(1.into()), Ok(2.into()));
+        b(&BIn { b: true }).unwrap();
+    }
+}
+
+/// tests/func/good/param_consistency.catala_en: several definitions of a
+/// function, and a function of two parameters.
+mod param_consistency {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        input cond content boolean
+        internal f1 content decimal depends on x content integer
+        output out content decimal
+
+      scope S:
+        definition f1 of x under condition cond
+          consequence equals decimal of (x * 2)
+        definition f1 of x under condition not cond
+          consequence equals x / 2
+        definition out equals f1 of 10
+
+      declaration scope T1:
+        strue scope S
+        sfalse scope S
+        output o1 content decimal
+        output o2 content decimal
+
+      scope T1:
+        definition strue.cond equals true
+        definition sfalse.cond equals false
+        definition o1 equals strue.out
+        definition o2 equals sfalse.out
+
+      /// ## Multi-argument function
+      declaration scope S2:
+        output f content decimal depends on
+          x content integer,
+          y content integer
+
+      scope S2:
+        definition f of x, y equals x / y
+
+      declaration scope T2:
+        s2 scope S2
+        output o content decimal
+
+      scope T2:
+        definition o equals 10.0 * s2.f of 12, 3
+    }
+
+    #[test]
+    fn catala() {
+        let out = t1(&T1In {}).unwrap();
+        assert_eq!(out.o1, decimal("20.0"));
+        assert_eq!(out.o2, decimal("5.0"));
+        assert_eq!(t2(&T2In {}).unwrap().o, decimal("40.0"));
+    }
+}
+
+/// tests/func/good/scope_call_func_struct_closure.catala_en: functions from
+/// two different scopes stored in the same structure field.
+mod scope_call_func_struct_closure {
+    use super::*;
+    rustala! {
+      declaration structure Result:
+        data r content integer depends on z content integer
+        data q content integer
+
+      declaration scope SubFoo1:
+        input output x content integer
+        output y content integer depends on z content integer
+
+      declaration scope SubFoo2:
+        input output x1 content integer
+        input x2 content integer
+        output y content integer depends on z content integer
+
+      declaration scope Foo:
+        context b content boolean
+        internal r content Result
+        output z content integer
+
+      scope SubFoo1:
+        definition y of z equals x + z
+
+      scope SubFoo2:
+        definition y of z equals x1 + x2 + z
+
+      scope Foo:
+        definition b equals true
+        definition r equals
+          if b then
+            let f equals output of SubFoo1 with { -- x: 10 } in
+            Result { --r: f.y --q: f.x }
+          else
+            let f equals output of SubFoo2 with { -- x1: 10 -- x2: 10 } in
+            Result { --r: f.y --q: f.x1 }
+        definition z equals r.r of 1
+    }
+
+    // derived: Catala's test only compiles it.
+    #[test]
+    fn derived() {
+        assert_eq!(foo(&FooIn { b: None }).unwrap().z, 11.into());
+        assert_eq!(foo(&FooIn { b: Some(false) }).unwrap().z, 21.into());
+    }
+}
+
+/// tests/scope/good/scope_call3.catala_en: a function that calls a function
+/// output of another scope.
+mod scope_call3 {
+    use super::*;
+    rustala! {
+      declaration scope HousingComputation:
+        output f content integer depends on x content integer
+        output result content integer
+
+      scope HousingComputation:
+        definition f of x equals (output of RentComputation).f of x
+        definition result equals f of 1
+
+      declaration scope RentComputation:
+        internal g content integer depends on x content integer
+        output f content integer depends on x content integer
+
+      scope RentComputation:
+        definition g of x equals x + 1
+        definition f of x equals g of (x + 1)
+    }
+
+    #[test]
+    fn catala() {
+        let out = housing_computation(&HousingComputationIn {}).unwrap();
+        assert_eq!(out.result, 3.into());
+        // derived
+        assert_eq!(out.f.call(10.into()), Ok(12.into()));
+    }
+}
+
+/// tests/scope/good/scope_call4.catala_en: parenthesized parameters.
+mod scope_call4 {
+    use super::*;
+    rustala! {
+      declaration scope HousingComputation:
+        output f1 content integer depends on (x content integer)
+        output f2 content integer depends on (x content integer)
+        output result1 content integer
+        output result2 content integer
+
+      scope HousingComputation:
+        definition f1 of x equals (output of RentComputation).f1 of x
+        definition f2 of x equals (output of RentComputation).f2 of x
+        definition result1 equals f1 of 1
+        definition result2 equals f2 of 1
+
+      declaration scope RentComputation:
+        internal g content integer depends on (x content integer)
+        output f1 content integer depends on (x content integer)
+        output f2 content integer depends on (x content integer)
+
+      scope RentComputation:
+        definition g of x equals x + 1
+        definition f1 of x equals g of (x + 1)
+        definition f2 of x equals g of (x + 1)
+    }
+
+    #[test]
+    fn catala() {
+        // Catala prints RentComputation's functions as x ↦ x + 2.
+        let rent = rent_computation(&RentComputationIn {}).unwrap();
+        assert_eq!(rent.f1.call(5.into()), Ok(7.into()));
+        assert_eq!(rent.f2.call(5.into()), Ok(7.into()));
+        // derived
+        let out = housing_computation(&HousingComputationIn {}).unwrap();
+        assert_eq!((out.result1, out.result2), (3.into(), 3.into()));
+    }
+}
+
+/// tests/scope/good/subscope_function_arg_not_defined.catala_en: a sub-scope
+/// whose `context` function the caller leaves alone.
+mod subscope_function_arg_not_defined {
+    use super::*;
+    rustala! {
+      /// ## Article
+      declaration scope Callee:
+        context input_v content integer depends on b content boolean
+        context output output_v content integer
+
+      declaration scope Caller:
+        sub scope Callee
+        context output y content integer
+
+      scope Callee:
+        definition input_v of b equals if b then 0 else 1
+        definition output_v equals input_v of true + 1
+
+      scope Caller:
+        definition y equals sub.output_v
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(caller(&CallerIn { y: None }).unwrap().y, 1.into());
+    }
+}
+
+/// tests/scope/good/subscope_function_arg_not_defined2.catala_en: a function
+/// `condition`.
+mod subscope_function_arg_not_defined2 {
+    use super::*;
+    rustala! {
+      /// ## Article
+      declaration scope Callee:
+        context function condition depends on x content integer
+        context input_v content integer
+        context output output_v condition
+
+      declaration scope Caller:
+        callee scope Callee
+        output assertion_holds content boolean
+
+      scope Callee:
+        rule function of x under condition x = 0 consequence fulfilled
+        definition output_v equals function of input_v
+
+      scope Caller:
+        definition callee.input_v equals 0
+        definition assertion_holds equals callee.output_v
+    }
+
+    #[test]
+    fn catala() {
+        assert!(caller(&CallerIn {}).unwrap().assertion_holds);
     }
 }

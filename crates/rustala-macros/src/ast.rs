@@ -36,6 +36,19 @@ pub enum Type {
     Boolean,
     Named(Ident),
     Tuple(Vec<Type>),
+    /// `content R depends on x content A, y content B`: the parameters with
+    /// their names, and the result.
+    Function(Vec<(Ident, Type)>, Box<Type>),
+}
+
+impl Type {
+    /// The parameters and result of a function type.
+    pub fn as_function(&self) -> Option<(&[(Ident, Type)], &Type)> {
+        match self {
+            Type::Function(params, result) => Some((params, result)),
+            _ => None,
+        }
+    }
 }
 
 impl PartialEq for Type {
@@ -47,6 +60,9 @@ impl PartialEq for Type {
             | (Type::Boolean, Type::Boolean) => true,
             (Type::Named(a), Type::Named(b)) => a == b,
             (Type::Tuple(a), Type::Tuple(b)) => a == b,
+            (Type::Function(a, r), Type::Function(b, s)) => {
+                r == s && a.len() == b.len() && a.iter().zip(b).all(|((_, x), (_, y))| x == y)
+            }
             _ => false,
         }
     }
@@ -64,6 +80,10 @@ impl std::fmt::Display for Type {
             Type::Tuple(types) => {
                 let types: Vec<String> = types.iter().map(|t| t.to_string()).collect();
                 write!(f, "({})", types.join(", "))
+            }
+            Type::Function(params, result) => {
+                let params: Vec<String> = params.iter().map(|(name, ty)| format!("{name} content {ty}")).collect();
+                write!(f, "{result} depends on {}", params.join(", "))
             }
         }
     }
@@ -138,10 +158,24 @@ pub struct Def {
     /// `definition sub.x ...`: an input of the sub-scope `sub`.
     pub subscope: Option<Ident>,
     pub variable: Ident,
+    /// `definition f of x, y ...`: the parameters of a function.
+    pub params: Option<Vec<Ident>>,
     pub condition: Option<Expr>,
     pub consequence: Expr,
     /// Span of the first keyword, used for the source line.
     pub span: Span,
+}
+
+impl Def {
+    /// Names of the scope variables this definition reads: its parameters
+    /// are not scope variables.
+    pub fn reads<'a>(&'a self, out: &mut Vec<&'a Ident>) {
+        let mut bound: Vec<&Ident> = self.params.iter().flatten().collect();
+        if let Some(c) = &self.condition {
+            c.free_variables(&mut bound, out);
+        }
+        self.consequence.free_variables(&mut bound, out);
+    }
 }
 
 /// `exception l`, or `exception` alone: an exception to the variable's only
@@ -200,6 +234,10 @@ pub enum Expr {
     StructLit(Ident, Vec<(Ident, Expr)>),
     /// `output of Scope [with { -- x: e ... }]`. The span covers `output of Scope`.
     ScopeCall(Ident, Vec<(Ident, Expr)>, Span),
+    /// `f of a, b`. The span is `of`'s.
+    Call(Box<Expr>, Vec<Expr>, Span),
+    /// `decimal of e`.
+    DecimalOf(Box<Expr>, Span),
 }
 
 /// A constructor as written: `Case` or `Enum.Case`.
@@ -260,7 +298,8 @@ impl Expr {
             | Expr::Bool(..)
             | Expr::Impossible(..)
             | Expr::Var(_) => vec![],
-            Expr::Field(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) => vec![b],
+            Expr::Field(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) => vec![b],
+            Expr::Call(f, args, _) => std::iter::once(f.as_ref()).chain(args).collect(),
             Expr::Binary(_, a, b, _) | Expr::Let(_, a, b) => vec![a, b],
             Expr::If(c, a, b) => vec![c, a, b],
             Expr::Tuple(items, _) => items.iter().collect(),
@@ -271,12 +310,9 @@ impl Expr {
         }
     }
 
-    /// Names of the scope variables this expression reads.
-    pub fn variables<'a>(&'a self, out: &mut Vec<&'a Ident>) {
-        self.free_variables(&mut Vec::new(), out)
-    }
-
-    fn free_variables<'a>(&'a self, bound: &mut Vec<&'a Ident>, out: &mut Vec<&'a Ident>) {
+    /// Names of the scope variables this expression reads, other than those
+    /// in `bound`.
+    pub fn free_variables<'a>(&'a self, bound: &mut Vec<&'a Ident>, out: &mut Vec<&'a Ident>) {
         match self {
             Expr::Integer(..)
             | Expr::Decimal(..)
@@ -289,8 +325,14 @@ impl Expr {
                     out.push(name)
                 }
             }
-            Expr::Field(base, _) | Expr::Neg(base, _) | Expr::Not(base, _) | Expr::TupleIndex(base, ..) => {
-                base.free_variables(bound, out)
+            Expr::Field(base, _)
+            | Expr::Neg(base, _)
+            | Expr::Not(base, _)
+            | Expr::TupleIndex(base, ..)
+            | Expr::DecimalOf(base, _) => base.free_variables(bound, out),
+            Expr::Call(f, args, _) => {
+                f.free_variables(bound, out);
+                args.iter().for_each(|e| e.free_variables(bound, out));
             }
             Expr::Binary(_, a, b, _) => {
                 a.free_variables(bound, out);

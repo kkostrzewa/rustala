@@ -1,0 +1,5 @@
+error: `f` is a function: define it with `definition f of x ...`
+ --> tests/compile_fail/func_definition_without_params.rs:5:16
+  |
+5 |     definition f equals 1
+  |                ^
