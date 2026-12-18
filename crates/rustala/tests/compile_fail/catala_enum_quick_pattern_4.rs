@@ -1,0 +1,19 @@
+// Ported from Catala tests/enum/bad/quick_pattern_4.catala_en (Apache-2.0).
+// Catala: Incompatible types: got E, expected F
+rustala::rustala! {
+  declaration enumeration E:
+  -- Case1
+  -- Case2
+
+  declaration enumeration F:
+  -- Case3
+
+  declaration scope A:
+  context x content E
+  context y content boolean
+
+  scope A:
+  definition x equals Case1
+  definition y equals x with pattern Case3
+}
+fn main() {}

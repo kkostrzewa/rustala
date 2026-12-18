@@ -1,0 +1,11 @@
+error: The variable x has type money in pattern D but type integer in pattern C.
+  --> tests/compile_fail/catala_enum_or_pattern_tuple_mismatch.rs:15:41
+   |
+15 |       -- C content (x, y) or D content (x, y): x
+   |                                         ^
+
+error: x in pattern C
+  --> tests/compile_fail/catala_enum_or_pattern_tuple_mismatch.rs:15:21
+   |
+15 |       -- C content (x, y) or D content (x, y): x
+   |                     ^

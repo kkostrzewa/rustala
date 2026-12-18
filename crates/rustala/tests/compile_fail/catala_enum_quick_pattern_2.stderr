@@ -1,0 +1,5 @@
+error: Incompatible types: got E, expected F
+  --> tests/compile_fail/catala_enum_quick_pattern_2.rs:28:25
+   |
+28 |     definition y equals x with pattern Case3
+   |                         ^

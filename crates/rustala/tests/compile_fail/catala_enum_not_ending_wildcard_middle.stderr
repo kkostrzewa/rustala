@@ -1,0 +1,11 @@
+error: Wildcard must be the last match case.
+  --> tests/compile_fail/catala_enum_not_ending_wildcard_middle.rs:17:7
+   |
+17 |       -- anything : 31
+   |       ^
+
+error: next reachable case
+  --> tests/compile_fail/catala_enum_not_ending_wildcard_middle.rs:18:7
+   |
+18 |       -- Case1 : 42
+   |       ^
