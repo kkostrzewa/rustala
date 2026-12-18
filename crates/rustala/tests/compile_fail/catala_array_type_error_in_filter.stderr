@@ -1,0 +1,25 @@
+error[E0282]: type annotations needed
+  --> tests/compile_fail/catala_array_type_error_in_filter.rs:14:27
+   |
+14 |       with acc ++ list of x among in_n such that x.x > 2
+   |                           ^                      - type must be known at this point
+   |
+help: consider giving this closure parameter an explicit type
+   |
+14 |       with acc ++ list of x: /* Type */ among in_n such that x.x > 2
+   |                            ++++++++++++
+
+error[E0308]: `?` operator has incompatible types
+  --> tests/compile_fail/catala_array_type_error_in_filter.rs:3:1
+   |
+ 3 | / rustala::rustala! {
+ 4 | |   declaration structure St:
+ 5 | |     data x content integer
+...  |
+29 | | }
+   | |_^ expected `Vec<St>`, found `Vec<Vec<St>>`
+   |
+   = note: `?` operator cannot convert from `Vec<Vec<St>>` to `Vec<St>`
+   = note: expected struct `Vec<St>`
+              found struct `Vec<Vec<St>>`
+   = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)

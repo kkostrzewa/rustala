@@ -72,6 +72,11 @@ pub enum Error {
     InvalidDate { year: crate::Integer, month: crate::Integer, day: crate::Integer, file: &'static str, line: u32 },
     /// A date or duration is too large for the integers it is stored in.
     Overflow { file: &'static str, line: u32 },
+    /// `maximum`, `minimum` or `content of ... is maximum` of an empty list,
+    /// with no `or if list empty`.
+    ListEmpty { file: &'static str, line: u32 },
+    /// Lists taken side by side (`(x, y) among (l1, l2)`) have different lengths.
+    NotSameLength { file: &'static str, line: u32 },
 }
 
 impl fmt::Display for Error {
@@ -108,6 +113,10 @@ impl fmt::Display for Error {
                 write!(f, "|{year:04}-{month:02}-{day:02}| is not a valid date ({file}:{line})")
             }
             Error::Overflow { file, line } => write!(f, "date or duration out of range ({file}:{line})"),
+            Error::ListEmpty { file, line } => write!(f, "the list was empty ({file}:{line})"),
+            Error::NotSameLength { file, line } => {
+                write!(f, "traversing multiple lists of different lengths ({file}:{line})")
+            }
         }
     }
 }

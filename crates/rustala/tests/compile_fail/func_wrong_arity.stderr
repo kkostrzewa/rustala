@@ -1,5 +1,21 @@
-error: this function takes 2 argument(s) but is given 1
- --> tests/compile_fail/func_wrong_arity.rs:7:27
+error[E0308]: mismatched types
+ --> tests/compile_fail/func_wrong_arity.rs:1:1
   |
-7 |     definition y equals f of 2
-  |                           ^^
+1 | / rustala::rustala! {
+2 | |   declaration scope S:
+3 | |     internal f content integer depends on a content integer, b content integer
+4 | |     output y content integer
+... |
+7 | |     definition y equals f of 2
+  | |                           -- arguments to this method are incorrect
+8 | | }
+  | |_^ expected `(BigInt, BigInt)`, found `BigInt`
+  |
+  = note: expected tuple `(num_bigint::bigint::BigInt, num_bigint::bigint::BigInt)`
+            found struct `num_bigint::bigint::BigInt`
+note: method defined here
+ --> $WORKSPACE/crates/rustala-runtime/src/func.rs
+  |
+  |     pub fn call(&self, argument: A) -> Result<R, Error> {
+  |            ^^^^
+  = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)

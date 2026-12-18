@@ -5,6 +5,7 @@
 pub mod dates;
 pub mod default;
 pub mod func;
+pub mod list;
 pub mod lit;
 pub mod ops;
 pub mod stdlib;

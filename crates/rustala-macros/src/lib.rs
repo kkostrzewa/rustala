@@ -11,7 +11,7 @@
 //! with `depends on` and called with `f of x`; and top-level definitions
 //! (`declaration x content t equals e`); and dates and durations, with
 //! `date round up`/`down` and the standard library's `Date` functions; and
-//! `assertion`. The README lists the
+//! `assertion`; and lists. The README lists the
 //! whole subset.
 //!
 //! Generated code refers to `::rustala::runtime`, so use the macro through

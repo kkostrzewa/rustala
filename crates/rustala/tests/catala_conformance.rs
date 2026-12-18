@@ -9,7 +9,8 @@
 //! `tests/scope` and `tests/func`, the date tests of `tests/date`,
 //! `tests/typing/good/overload`, `tests/name_resolution/good/keywords` and
 //! `tests/stdlib/date`, and the assertion tests of `tests/assertions`,
-//! `tests/trace`, `tests/dec` and `tests/money`.
+//! `tests/trace`, `tests/dec` and `tests/money`, and the list tests of
+//! `tests/array`, `tests/tuples`, `tests/stdlib/list` and `tests/func`.
 //! Each module names the file it ports.
 //!
 //! Assertions marked "Catala:" check the result recorded in that file's
@@ -2323,14 +2324,14 @@ mod trace_var_context {
     }
 }
 
-/// tests/name_resolution/good/unused_let_in.catala_en: `a`, `b` and `d` (`c`
-/// needs `let` on a tuple).
+/// tests/name_resolution/good/unused_let_in.catala_en
 mod unused_let_in {
     use super::*;
     rustala! {
       declaration scope A:
         output a content integer
         output b content integer
+        output c content integer
         output d content integer
 
       declaration top content integer equals
@@ -2346,6 +2347,10 @@ mod unused_let_in {
           let alive equals 40 in
           alive + top
 
+        definition c equals
+          let (kept, dropped) equals (1, 2) in
+          kept
+
         definition d equals
           assertion (1 + 1 = 2) in
           if false then (let forced equals 1 in impossible) else 4
@@ -2354,7 +2359,7 @@ mod unused_let_in {
     #[test]
     fn catala() {
         let out = a(&AIn {}).unwrap();
-        assert_eq!((out.a, out.b, out.d), (2.into(), 42.into(), 4.into()));
+        assert_eq!((out.a, out.b, out.c, out.d), (2.into(), 42.into(), 1.into(), 4.into()));
     }
 }
 
@@ -3047,5 +3052,816 @@ mod money_literal_parsing {
     fn catala() {
         let out = a(&AIn {}).unwrap();
         assert_eq!((out.x, out.y), (Money::from_cents(30), Money::from_cents(-30)));
+    }
+}
+
+fn ints(values: &[i64]) -> Vec<Integer> {
+    values.iter().map(|&v| v.into()).collect()
+}
+
+fn cents(values: &[i64]) -> Vec<Money> {
+    values.iter().map(|&v| Money::from_cents(v)).collect()
+}
+
+/// tests/array/good/simplest.catala_en
+mod array_simplest {
+    use super::*;
+    rustala! {
+      declaration scope A:
+         output x content list of integer
+
+      scope A:
+         definition x equals [0; 4; 8]
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(a(&AIn {}).unwrap().x, ints(&[0, 4, 8]));
+    }
+}
+
+/// tests/array/good/simple.catala_en
+mod array_simple {
+    use super::*;
+    rustala! {
+      declaration scope A:
+         output x content list of integer
+
+      scope A:
+         definition x equals [0; 4+5; 8*8]
+
+      declaration scope B:
+         a scope A
+         output v content integer
+         output w content boolean
+         output y content boolean
+         output z content boolean
+
+      scope B:
+         definition v equals number of a.x
+         definition w equals a.x contains 64
+         definition y equals exists m among a.x such that m = 9
+         definition z equals for all m among a.x we have m > 0
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(a(&AIn {}).unwrap().x, ints(&[0, 9, 64]));
+        let out = b(&BIn {}).unwrap();
+        assert_eq!((out.v, out.w, out.y, out.z), (3.into(), true, true, false));
+    }
+}
+
+/// tests/array/good/simpler.catala_en
+mod array_simpler {
+    use super::*;
+    rustala! {
+      declaration scope A:
+         output x content list of integer
+         output w content boolean
+
+      scope A:
+         definition x equals [0; 4+5; 8*8]
+         definition w equals for all m among x we have m > 0
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!((out.x, out.w), (ints(&[0, 9, 64]), false));
+    }
+}
+
+/// tests/array/good/big.catala_en: a list of 311 elements, here built with
+/// `List.sequence` rather than written out.
+mod array_big {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        output a content list of integer
+
+      scope S:
+        definition a equals List.sequence of 1, 311
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(s(&SIn {}).unwrap().a, (1..=311).map(Integer::from).collect::<Vec<_>>());
+    }
+}
+
+/// tests/array/good/concatenation.catala_en
+mod array_concatenation {
+    use super::*;
+    rustala! {
+      declaration scope A:
+         output x content list of integer
+         output y content list of integer
+
+      scope A:
+         definition x equals [0; 1; 2] ++ [3; 4; 5; 6]
+         definition y equals x ++ ([7; 8; 9] ++ [10])
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!(out.x, ints(&[0, 1, 2, 3, 4, 5, 6]));
+        assert_eq!(out.y, ints(&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+    }
+}
+
+/// tests/array/good/filter.catala_en and filter_map.catala_en
+mod array_filter_map {
+    use super::*;
+    rustala! {
+      declaration scope A:
+         output x content list of money
+
+      scope A:
+         definition x equals [$0; $4 + $5; $8 * 0.65]
+
+      declaration scope B:
+         a scope A
+         output y content list of money
+         output z content list of boolean
+
+      scope B:
+         definition y equals list of m among a.x such that m >= $4.95
+         definition z equals map each m among a.x to (m >= $4.95)
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(a(&AIn {}).unwrap().x, cents(&[0, 900, 520]));
+        let out = b(&BIn {}).unwrap();
+        assert_eq!(out.y, cents(&[900, 520]));
+        assert_eq!(out.z, vec![false, true, true]);
+    }
+}
+
+/// tests/array/good/map.catala_en
+mod array_map {
+    use super::*;
+    rustala! {
+      declaration scope B:
+         output x content list of money
+         output z content list of boolean
+
+      scope B:
+         definition x equals [$4; $8 ]
+         definition z equals map each m among x to (m >= $4.95)
+    }
+
+    #[test]
+    fn catala() {
+        let out = b(&BIn {}).unwrap();
+        assert_eq!((out.x, out.z), (cents(&[400, 800]), vec![false, true]));
+    }
+}
+
+/// tests/array/good/aggregation.catala_en
+mod array_aggregation {
+    use super::*;
+    rustala! {
+      declaration scope A:
+         output x content list of money
+
+      scope A:
+         definition x equals [$0; $4 + $5; $8 * 0.65]
+
+      declaration scope B:
+         a scope A
+         output max content money
+         output min content money
+         output y content money
+         output z content integer
+
+      scope B:
+         definition max equals
+           maximum of map each m among a.x to (m * 2.0)
+                      or if list empty then $0
+         definition min equals
+           minimum of map each m among a.x to (m + $5)
+                      or if list empty then $20
+         definition y equals sum money of map each m among a.x to (m + $1)
+         definition z equals number of list of m among a.x such that m >= $8.95
+    }
+
+    #[test]
+    fn catala() {
+        let out = b(&BIn {}).unwrap();
+        assert_eq!((out.max, out.min, out.y, out.z), (Money::from_cents(1800), Money::from_cents(500), Money::from_cents(1720), 1.into()));
+    }
+}
+
+/// tests/array/good/aggregation_2.catala_en
+mod array_aggregation_2 {
+    use super::*;
+    rustala! {
+      declaration structure S:
+        data id content integer
+        data income content money
+
+      declaration scope A:
+         context output x content list of S
+
+      scope A:
+         definition x equals [
+            S { -- id: 0 -- income: $0 };
+            S { -- id: 1 -- income: $4 + $5 };
+            S { -- id: 2 -- income: $8 * 0.65 }
+         ]
+
+      declaration scope B:
+         a scope A
+         output argmax content S
+         output argmin content S
+
+      scope B:
+         definition argmax equals
+           (content of m among a.x such that m.income * 2.0 is maximum
+            or if list empty then S { -- id: -1 --income: $0 })
+         definition argmin equals
+           (content of m among a.x such that m.income + $5 is minimum
+            or if list empty then S { -- id: -1 --income: $20 })
+    }
+
+    #[test]
+    fn catala() {
+        let out = b(&BIn {}).unwrap();
+        assert_eq!(out.argmax, S { id: 1.into(), income: Money::from_cents(900) });
+        assert_eq!(out.argmin, S { id: 0.into(), income: Money::from_cents(0) });
+    }
+}
+
+/// tests/array/good/aggregation_3.catala_en
+mod array_aggregation_3 {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        output x content integer
+
+      scope S:
+          definition x equals 0
+
+          assertion (map each i among [1; 2; 3] to (i + 2))  = [3; 4; 5]
+
+          assertion (list of i among [1; 2; 3] such that i >= 2) = [2; 3]
+          assertion (map each i among [1; 2; 3] such that i > 2 to (i + 2) ) = [5]
+
+          assertion sum integer of [1; 2; 3] = 6
+          assertion sum integer of (map each i among [1; 2; 3] to (i + 2)) = 12
+          assertion Integer.sum of [1; 2; 3] = 6
+          assertion Integer.sum of (map each i among [1; 2; 3] to (i + 2)) = 12
+
+          assertion number of [1; 2; 3] = 3
+          assertion (number of list of i among [1; 2; 3] such that i >= 2) = 2
+
+          assertion maximum of [1; 2; 3] or if list empty then 10 = 3
+          assertion maximum of map each i among [1; 2; 3] to (decimal of i) or if list empty then 10.0 = 3.0
+
+          assertion (content of i among [1; 2; 3]
+                       such that decimal of ((2 - i) * (2 - i)) is minimum
+                       or if list empty then 42)
+                    = 2
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(s(&SIn {}).unwrap().x, 0.into());
+    }
+}
+
+/// tests/array/good/arg_extremum.catala_en, scopes `B` without `argmax2`
+/// (`is maximum` on a structure needs `<` on structures) and `C` with
+/// `min_assoc` declared for money rather than `anything of type t`.
+mod array_arg_extremum {
+    use super::*;
+    rustala! {
+      declaration structure S:
+        data id content integer
+        data income content money
+
+      declaration scope A:
+         context output x content list of S
+
+      scope A:
+         definition x equals [
+            S { -- id: 0 -- income: $0 };
+            S { -- id: 1 -- income: $4 + $5 };
+            S { -- id: 2 -- income: $8 * 0.65 }
+         ]
+
+      declaration scope B:
+         a scope A
+         output argmax content S
+         output argmin content S
+         output argmin2 content S
+
+      scope B:
+         definition argmax equals
+           (content of m among a.x such that m.income * 2.0 is maximum
+            or if list empty then S { -- id: -1 --income: $0 })
+         definition argmin equals
+           (content of m among a.x such that m.income + $5 is minimum
+            or if list empty then S { -- id: -1 --income: $20 })
+         definition argmin2 equals
+           (content of m among [] such that m.income + $5 is minimum
+            or if list empty then S { -- id: -1 --income: $20 })
+
+      declaration min_assoc
+        content (integer, money)
+        depends on l content list of (integer, money)
+        equals
+          content of (i, x) among l such that i is minimum
+
+      declaration scope C:
+        output r content (integer, money)
+
+      scope C:
+        definition r equals
+          min_assoc of
+            [(1, $3); (44, $2); (2, $1); (3, $2); (-1, $5); (100, $100); (0, $10)]
+    }
+
+    #[test]
+    fn catala() {
+        let out = b(&BIn {}).unwrap();
+        assert_eq!(out.argmax, S { id: 1.into(), income: Money::from_cents(900) });
+        assert_eq!(out.argmin, S { id: 0.into(), income: Money::from_cents(0) });
+        assert_eq!(out.argmin2, S { id: (-1).into(), income: Money::from_cents(2000) });
+        assert_eq!(c(&CIn {}).unwrap().r, ((-1).into(), Money::from_cents(500)));
+    }
+}
+
+/// tests/array/good/omit_empty.catala_en
+mod array_omit_empty {
+    use super::*;
+    rustala! {
+      declaration structure S:
+        data id content integer
+        data income content money
+
+      declaration scope A:
+         context output x content list of S
+
+      scope A:
+         definition x equals [
+            S { -- id: 0 -- income: $0 };
+            S { -- id: 1 -- income: $4 + $5 };
+            S { -- id: 2 -- income: $8 * 0.65 }
+         ]
+
+      declaration scope B:
+         a scope A
+         output max content money
+         output min content money
+         output argmax content S
+         output argmin content S
+
+      scope B:
+         definition max equals maximum of map each m among a.x to m.income
+         definition min equals minimum of map each m among a.x to m.income
+         definition argmax equals
+           content of m among a.x such that m.income * 2.0 is maximum
+         definition argmin equals
+           content of m among a.x such that m.income + $5 is minimum
+    }
+
+    #[test]
+    fn catala() {
+        let out = b(&BIn {}).unwrap();
+        assert_eq!((out.max, out.min), (Money::from_cents(900), Money::from_cents(0)));
+        assert_eq!(out.argmax, S { id: 1.into(), income: Money::from_cents(900) });
+        assert_eq!(out.argmin, S { id: 0.into(), income: Money::from_cents(0) });
+    }
+}
+
+/// The line of `catala_conformance.rs` an error points to, trimmed.
+fn error_line(err: Error) -> String {
+    let line = match err {
+        Error::ListEmpty { line, .. } | Error::NotSameLength { line, .. } => line,
+        other => panic!("expected a list error, got {other:?}"),
+    };
+    let source: Vec<&str> = include_str!("catala_conformance.rs").lines().collect();
+    source[line as usize - 1].trim().to_string()
+}
+
+/// tests/array/bad/omit_empty.catala_en: the arg-minimum of an empty list.
+mod array_bad_omit_empty {
+    use super::*;
+    rustala! {
+      declaration structure S:
+        data id content integer
+        data income content money
+
+      declaration scope A:
+         context output x content list of S
+         context output y content list of S
+
+      scope A:
+         definition x equals [
+            S { -- id: 0 -- income: $0 };
+            S { -- id: 1 -- income: $4 + $5 };
+            S { -- id: 2 -- income: $8 * 0.65 }
+         ]
+         definition y equals []
+
+      declaration scope B:
+         a scope A
+         output argmax content S
+         output max content money
+         output argmin content S
+
+      scope B:
+         definition argmax equals
+           (content of m among a.x such that m.income * 2.0 is maximum)
+         definition max equals maximum of map each m among a.x to m.income
+         definition argmin equals
+           (content of m among a.y such that m.income + $5 is minimum)
+    }
+
+    #[test]
+    fn catala() {
+        let err = b(&BIn {}).unwrap_err();
+        assert_eq!(error_line(err), "(content of m among a.y such that m.income + $5 is minimum)");
+    }
+}
+
+/// tests/array/bad/map2.catala_en
+mod array_bad_map2 {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x content list of integer
+
+      scope A:
+        definition x equals
+          map each (x,y) among ([1], [2 ; 3])
+          to x + y
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(error_line(a(&AIn {}).unwrap_err()), "map each (x,y) among ([1], [2 ; 3])");
+    }
+}
+
+/// tests/array/good/exists.catala_en
+mod array_exists {
+    use super::*;
+    rustala! {
+      declaration scope ConditionnalitéBCAE7:
+        internal pixels content list of (integer, money)
+        output est_arable condition
+        output est_arable2 condition
+
+      scope ConditionnalitéBCAE7:
+        definition pixels equals [(12, $12); (13, $14)]
+
+        definition est_arable equals
+          exists (année_pixel, pixel) among pixels such that
+            année_pixel = 2025 and
+            pixel >= $10
+
+        definition est_arable2 equals
+          exists (année_pixel, pixel) among
+            (map each p among pixels to p.1, map each p among pixels to p.2)
+          such that
+            année_pixel = 2025 and
+            pixel >= $10
+    }
+
+    #[test]
+    fn catala() {
+        let out = conditionnalité_b_c_a_e7(&ConditionnalitéBCAE7In {}).unwrap();
+        assert_eq!((out.est_arable, out.est_arable2), (false, false));
+    }
+}
+
+/// tests/array/good/fold.catala_en
+mod array_fold {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x content list of money
+        output y content list of decimal
+
+      scope A:
+         definition x equals [$12; $13.50; $11; $100.1; $50.20]
+         definition y equals [1.0; 2.0; 3.0; 4.0; 5.9]
+
+      declaration scope B:
+        a scope A
+        output count content integer
+        output max content money
+        output min content money
+        output total content money
+        output reverse content list of money
+        output ratios1 content (list of money, money)
+        output ratios2 content money
+        output ratios3 content (list of money, money)
+        output sorted content list of money
+
+      declaration insert content list of money
+        depends on element content money,
+                   lst content list of money
+        equals
+        let (lower, higher) equals
+          combine all x among lst in (lower, higher) initially ([], []) with
+            if x <= element then (lower ++ [x], higher) else (lower, higher ++ [x])
+        in
+        lower ++ [element] ++ higher
+
+      scope B:
+        definition count equals
+          combine all x among a.x
+          in acc initially 0
+          with acc + 1
+
+        definition max equals
+          combine all x among a.x
+          in acc initially - $1000
+          with
+            if x > acc then x else acc
+
+        definition min equals
+          combine all x among a.x
+          in acc initially $1000
+          with
+            if x < acc then x else acc
+
+        definition total equals
+          combine all x among a.x
+          in acc initially $0
+          with x + acc
+
+        definition reverse equals
+          combine all x among a.x
+          in acc initially []
+          with [x] ++ acc
+
+        definition ratios1 equals
+          combine all x among a.x
+          in (acc1, acc2) initially ([], $1)
+          with (acc1 ++ [x + acc2], acc2 + x)
+
+        definition ratios2 equals
+          combine all (x, y) among (a.x, a.y)
+          in acc initially $1
+          with acc + x * y
+
+        definition ratios3 equals
+          combine all (x, y) among (a.x, a.y)
+          in (acc1, acc2) initially ([], $1)
+          with (acc1 ++ [x * y], acc2 * y)
+
+        definition sorted equals
+          combine all x among a.x
+          in sorted initially []
+          with insert of (x, sorted)
+    }
+
+    #[test]
+    fn catala() {
+        let out = b(&BIn {}).unwrap();
+        assert_eq!(out.count, 5.into());
+        assert_eq!((out.max, out.min, out.total), (Money::from_cents(10010), Money::from_cents(1100), Money::from_cents(18680)));
+        assert_eq!(out.reverse, cents(&[5020, 10010, 1100, 1350, 1200]));
+        assert_eq!(out.ratios1, (cents(&[1300, 2650, 3750, 13760, 18780]), Money::from_cents(18780)));
+        assert_eq!(out.ratios2, Money::from_cents(76958));
+        assert_eq!(out.ratios3, (cents(&[1200, 2700, 3300, 40040, 29618]), Money::from_cents(14160)));
+        assert_eq!(out.sorted, cents(&[1100, 1200, 1350, 5020, 10010]));
+    }
+}
+
+/// tests/stdlib/list.catala_en: `Tsequence` without `o2` (it needs `money
+/// of`), `Tremove_nth_element` and `Treverse`. `Tnth_element` and the
+/// first/last element functions return an `optional`, not supported yet.
+mod stdlib_list {
+    use super::*;
+    rustala! {
+      declaration scope Tsequence:
+        output o1 content list of integer
+        output o3 content list of integer
+        output o4 content list of integer
+
+      scope Tsequence:
+        definition o1 equals List.sequence of 3, 6
+        definition o3 equals List.sequence of 3, 3
+        definition o4 equals List.sequence of 3, -3
+
+      declaration scope Tremove_nth_element:
+        output o1 content list of money
+        output o2 content list of decimal
+        output o3 content list of integer
+        output o4 content list of (decimal, integer)
+
+      scope Tremove_nth_element:
+        definition o1 equals List.remove_nth_element of [ $101 ; $102 ; $103 ], 2
+        definition o2 equals List.remove_nth_element of [ 12.2 ; 13.3 ; 14.4 ], 0
+        definition o3 equals List.remove_nth_element of [], 1
+        definition o4 equals List.remove_nth_element of [ (12.0, 44) ], 1
+
+      declaration scope Treverse:
+        output o1 content list of money
+        output o2 content list of decimal
+        output o3 content list of integer
+        output o4 content list of (decimal, integer)
+        output o5 content list of list of integer
+
+      scope Treverse:
+        definition o1 equals List.reverse of [ $101 ; $102 ; $103 ]
+        definition o2 equals List.reverse of [ 12.2 ; 13.3 ; 14.4 ]
+        definition o3 equals List.reverse of []
+        definition o4 equals List.reverse of [ (12.0, 44) ]
+        definition o5 equals List.reverse of [ [ 1 ; 2 ; 3 ] ; [ 4 ; 5 ; 6 ] ]
+    }
+
+    fn decs(values: &[&str]) -> Vec<Decimal> {
+        values.iter().map(|v| v.parse().unwrap()).collect()
+    }
+
+    #[test]
+    fn catala() {
+        let out = tsequence(&TsequenceIn {}).unwrap();
+        assert_eq!((out.o1, out.o3, out.o4), (ints(&[3, 4, 5, 6]), ints(&[3]), ints(&[])));
+        let out = tremove_nth_element(&Tremove_nth_elementIn {}).unwrap();
+        assert_eq!(out.o1, cents(&[10100, 10300]));
+        assert_eq!(out.o2, decs(&["12.2", "13.3", "14.4"]));
+        assert_eq!((out.o3, out.o4), (ints(&[]), vec![]));
+        let out = treverse(&TreverseIn {}).unwrap();
+        assert_eq!(out.o1, cents(&[10300, 10200, 10100]));
+        assert_eq!(out.o2, decs(&["14.4", "13.3", "12.2"]));
+        assert_eq!(out.o3, ints(&[]));
+        assert_eq!(out.o4, vec![(decs(&["12.0"])[0].clone(), 44.into())]);
+        assert_eq!(out.o5, vec![ints(&[4, 5, 6]), ints(&[1, 2, 3])]);
+    }
+}
+
+/// tests/tuples/good/tuplists.catala_en
+mod tuplists {
+    use super::*;
+    rustala! {
+      declaration lis1 content list of decimal equals
+        [ 12.0; 13.0; 14.0; 15.0; 16.0; 17.0 ]
+
+      declaration lis2 content list of money equals
+        [ $10; $1; $100; $42; $17; $10 ]
+
+      declaration lis3 content list of money equals
+        [ $20; $200; $10; $23; $25; $12 ]
+
+      declaration tlist content list of (decimal, money, money) equals
+        map each (a, b, c) among (lis1, lis2, lis3) to (a, b, c)
+
+      declaration grok
+        content (money, decimal)
+        depends on dec content decimal,
+                   mon1 content money,
+                   mon2 content money
+        equals
+        (mon1 * dec, mon1 / mon2)
+
+      declaration scope S:
+        output r1 content list of (money, decimal)
+        output r2 content list of (money, decimal)
+        output r3 content list of (money, decimal)
+        output r4 content list of (money, decimal)
+        output r5 content list of (money, decimal)
+        output r6 content list of (money, decimal)
+
+      scope S:
+        definition r1 equals map each x among tlist to (grok of x)
+        definition r2 equals map each x among (lis1, lis2, lis3) to (grok of x)
+        definition r3 equals
+          map each (x, y, z) among (lis1, lis2, lis3) to (grok of (x, y, z))
+        definition r4 equals map each (x, y, z) among tlist to (x * y, y / z)
+        definition r5 equals
+          map each (x, y, z) among (lis1, lis2, lis3) to (x * y, y / z)
+        definition r6 equals
+          let lis12 equals map each (x, y) among (lis1, lis2) to (x, y) in
+          map each (xy, z) among (lis12, lis3) to (xy.1 * xy.2, xy.2 / z)
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn {}).unwrap();
+        let money = cents(&[12000, 1300, 140000, 63000, 27200, 17000]);
+        let ratios: Vec<Decimal> = [(10, 20), (1, 200), (100, 10), (42, 23), (17, 25), (10, 12)]
+            .iter()
+            .map(|&(a, b)| rustala::runtime::ops::div(&Integer::from(a), &Integer::from(b), SITE).unwrap())
+            .collect();
+        let expected: Vec<(Money, Decimal)> = money.into_iter().zip(ratios).collect();
+        for r in [out.r1, out.r2, out.r3, out.r4, out.r5, out.r6] {
+            assert_eq!(r, expected);
+        }
+    }
+
+    const SITE: rustala::runtime::ops::Site =
+        rustala::runtime::ops::Site { rounding: rustala::runtime::Rounding::Abort, file: "", line: 0 };
+}
+
+/// tests/func/good/closure_conversion_reduce.catala_en
+mod closure_conversion_reduce {
+    use super::*;
+    rustala! {
+      declaration scope S:
+         input x content list of integer
+         output y content integer
+
+      scope S:
+        definition y equals
+          content of potential_max among x such that potential_max is minimum or if list empty then -1
+    }
+
+    /// derived: the minimum of the list, or -1 for an empty list.
+    #[test]
+    fn derived() {
+        assert_eq!(s(&SIn { x: ints(&[5, 2, 9]) }).unwrap().y, 2.into());
+        assert_eq!(s(&SIn { x: ints(&[]) }).unwrap().y, (-1).into());
+    }
+}
+
+/// tests/func/good/closure_conversion2.catala_en, with `sort_assoc` declared
+/// for money rather than `anything of type t`.
+mod closure_conversion2 {
+    use super::*;
+    rustala! {
+      declaration sort_assoc
+        content list of (integer, money)
+        depends on l content list of (integer, money)
+        equals
+          let (result, remaining) equals
+            combine all bnd among l in (acc, rem) initially ([], l)
+            with
+                let elt equals
+                  content of (i, x) among rem such that i is minimum
+                in
+                (acc ++ [ elt ],
+                 list of bnd among rem such that bnd.1 != elt.1)
+          in
+          result
+
+      declaration scope Test:
+        output r content list of (integer, money)
+
+      scope Test:
+        definition r equals
+        sort_assoc of [(1, $3); (44, $2); (2, $1); (3, $2); (-1, $5); (100, $100); (0, $10)]
+    }
+
+    #[test]
+    fn catala() {
+        let expected: Vec<(Integer, Money)> =
+            [(-1, 500), (0, 1000), (1, 300), (2, 100), (3, 200), (44, 200), (100, 10000)]
+                .iter()
+                .map(|&(i, c)| (i.into(), Money::from_cents(c)))
+                .collect();
+        assert_eq!(test(&TestIn {}).unwrap().r, expected);
+    }
+}
+
+/// tests/tuples/good/tuples.catala_en
+mod tuples {
+    use super::*;
+    rustala! {
+      declaration structure Str:
+        data x1 content (integer, date)
+
+      declaration enumeration En:
+        -- One content Str
+        -- Two content (integer, Str)
+
+      declaration str content Str equals
+        Str { --x1: (12, |2001-01-01|) }
+
+      declaration f2 content decimal
+        depends on str content Str,
+                   en content En
+        equals
+        match en with pattern
+        -- One content str1:
+           let a equals str.x1.1 in
+           let (b, w) equals str1.x1 in
+           a / b
+        -- Two content z:
+           let (z1, z2) equals z in z1 / 2
+
+      declaration scope Test:
+        output o content (date, decimal)
+
+      scope Test:
+        definition o equals
+            (|2001-01-03|,
+              f2 of str, Two content (12, str))
+
+        assertion o = (|2001-01-03|, 6.0)
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(test(&TestIn {}).unwrap().o, (date("2001-01-03"), "6.0".parse().unwrap()));
     }
 }
