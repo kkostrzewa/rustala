@@ -268,6 +268,11 @@ fn code(
             // `#[json = "..."] T`: a value written in JSON, which `rustala!`
             // reads the same way. Catala's string escapes are Rust's.
             Tok::Attr(a) if is_json_value(a) => format!("#[{}]", a.trim()),
+            // `#[implicit_position_argument]` on a parameter: `rustala!`
+            // passes the call's position to it, as Catala does.
+            Tok::Attr(a) if a.trim() == "implicit_position_argument" => {
+                "#[implicit_position_argument]".to_string()
+            }
             Tok::Attr(a) => {
                 if a.trim() == "test" {
                     sig.push("#[test]".into());
@@ -802,6 +807,19 @@ declaration y content integer equals Ext.f of 1
         );
         assert!(out.contains(r#"definition x equals #[json = "\"2\""]integer"#), "{out}");
         assert!(out.contains("/* #[test] */"), "{out}");
+    }
+
+    #[test]
+    fn implicit_position_argument() {
+        // Kept, so that callers pass one argument fewer.
+        let out = transpile(
+            "```catala\ndeclaration f content code_location\n  depends on #[implicit_position_argument] pos content code_location, x content integer\n  equals pos\n```\n",
+            "catala_en",
+        );
+        assert!(
+            out.contains("depends on #[implicit_position_argument] pos content code_location"),
+            "{out}"
+        );
     }
 
     #[test]
