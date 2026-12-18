@@ -494,3 +494,36 @@ impl ToJson for crate::stdlib::period::Period {
         object_of(vec![("begin", self.begin.to_json()), ("end", self.end.to_json())])
     }
 }
+
+impl ToJson for crate::CodeLocation {
+    /// `{"file": .., "start": {"line": .., "character": ..}, "end": {..}}`, as Catala.
+    fn to_json(&self) -> Value {
+        let point = |line: u32, character: u32| object_of(vec![("line", Value::from(line)), ("character", Value::from(character))]);
+        object_of(vec![
+            ("file", Value::String(self.file.to_string())),
+            ("start", point(self.start_line, self.start_column)),
+            ("end", point(self.end_line, self.end_column)),
+        ])
+    }
+}
+
+impl FromJson for crate::CodeLocation {
+    /// The file name is kept for the rest of the program's run.
+    fn from_json(value: &Value) -> Result<Self, JsonError> {
+        let o = object(value, "a code location")?;
+        no_other_fields(o, &["file", "start", "end"])?;
+        let file = match o.get("file") {
+            Some(Value::String(s)) => &*Box::leak(s.clone().into_boxed_str()),
+            Some(other) => return Err(expected("a file name", other).at("file")),
+            None => return Err(JsonError::new("missing object field file")),
+        };
+        let point = |name: &str| -> Result<(u32, u32), JsonError> {
+            let p = o.get(name).ok_or_else(|| JsonError::new(format!("missing object field {name}")))?;
+            let p = object(p, "a position").map_err(|e| e.at(name))?;
+            let get = |k: &str| small_int(p, k, None).map_err(|e| e.at(name)).and_then(|n| u32::try_from(n).map_err(|_| JsonError::new("expected a position").at(name)));
+            Ok((get("line")?, get("character")?))
+        };
+        let ((start_line, start_column), (end_line, end_column)) = (point("start")?, point("end")?);
+        Ok(crate::CodeLocation { file, start_line, start_column, end_line, end_column })
+    }
+}
