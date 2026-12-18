@@ -12,6 +12,17 @@ pub enum Item {
     Enumeration(EnumDecl),
     ScopeDecl(ScopeDecl),
     ScopeBlock(ScopeBlock),
+    TopDef(TopDef),
+}
+
+/// `declaration x content T equals e`, or a function
+/// `declaration f content R depends on x content A equals e`: a value or
+/// function that every scope, and every other top-level definition, can use.
+pub struct TopDef {
+    pub docs: Vec<String>,
+    pub name: Ident,
+    pub ty: Type,
+    pub body: Expr,
 }
 
 /// `declaration structure Name: data field content type ...`

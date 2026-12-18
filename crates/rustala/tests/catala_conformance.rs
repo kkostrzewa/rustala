@@ -4,7 +4,9 @@
 //! a7142e887b2e3d72ea75768249263248944abc54, folders `tests/exception`,
 //! `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, the division tests in
 //! `tests/arithmetic`, `tests/dec` and `tests/money`, and the sub-scope tests
-//! in `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`.
+//! in `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`,
+//! and the top-level definition tests of `tests/name_resolution`, `tests/trace`,
+//! `tests/scope` and `tests/func`.
 //! Each module names the file it ports.
 //!
 //! Assertions marked "Catala:" check the result recorded in that file's
@@ -1707,7 +1709,7 @@ mod func {
 }
 
 /// tests/func/good/closure_conversion.catala_en: a function reading an input
-/// of its scope, and a function passed to another scope.
+/// of its scope, and functions passed to another scope, one of them top-level.
 mod closure_conversion {
     use super::*;
     rustala! {
@@ -1730,11 +1732,15 @@ mod closure_conversion {
 
       declaration scope S2Use:
         internal fun content decimal depends on y content integer
-        output o content S2
+        output o content (S2, S2)
+
+      declaration fun2 content decimal depends on y content integer equals y / 3
 
       scope S2Use:
         definition fun of y equals y / 2
-        definition o equals output of S2 with { -- cfun2: fun }
+        definition o equals
+            (output of S2 with { -- cfun2: fun },
+             output of S2 with { -- cfun2: fun2 })
     }
 
     // Catala's test only compiles these; the values are derived.
@@ -1742,11 +1748,11 @@ mod closure_conversion {
     fn derived() {
         assert_eq!(s(&SIn { x: true }).unwrap().z, (-1).into());
         assert_eq!(s(&SIn { x: false }).unwrap().z, 1.into());
-        // Catala's `o` is a pair whose second element passes the top-level
-        // definition `fun2`, which Rustala does not support yet.
-        let o = s2_use(&S2UseIn {}).unwrap().o;
-        assert!(!o.dummy);
-        assert_eq!(o.cfun2.call(5.into()), Ok(decimal("2.5")));
+        let (first, second) = s2_use(&S2UseIn {}).unwrap().o;
+        assert!(!first.dummy && !second.dummy);
+        assert_eq!(first.cfun2.call(5.into()), Ok(decimal("2.5")));
+        assert_eq!(second.cfun2.call(6.into()), Ok(decimal("2")));
+        assert_eq!(fun2(6.into()), Ok(decimal("2")));
     }
 }
 
@@ -2060,5 +2066,290 @@ mod subscope_function_arg_not_defined2 {
     #[test]
     fn catala() {
         assert!(caller(&CallerIn {}).unwrap().assertion_holds);
+    }
+}
+
+/// tests/name_resolution/good/toplevel_defs.catala_en: top-level values and
+/// functions.
+mod toplevel_defs {
+    use super::*;
+    rustala! {
+      /// ## Test basic toplevel values defs
+      declaration glob1 content decimal equals 44.12
+
+      declaration scope S:
+        output a content decimal
+        output b content A
+
+      declaration structure A:
+         data y content boolean
+         data z content decimal
+
+      declaration glob2 content A equals
+          A { --y: glob1 >= 30.0 --z: 123.0 * 17.0 }
+
+      scope S:
+         definition a equals glob1 * glob1
+         definition b equals glob2
+
+      /// ## Test toplevel function defs
+      declaration glob3 content decimal
+          depends on x content money
+          equals decimal of x + 10.0
+
+      declaration scope S2:
+        output a content decimal
+
+      scope S2:
+         definition a equals glob3 of $44 + 100.0
+
+      /// ## Test function def with two args
+      declaration glob4 content decimal
+          depends on x content money, y content decimal
+          equals decimal of x * y + 10.0
+
+      declaration scope S3:
+        output a content decimal
+
+      scope S3:
+         definition a equals 50.0 + glob4 of $44, 55.0
+
+      /// ## Test inline defs in toplevel defs
+      declaration glob5 content decimal equals
+          let x equals decimal of 2 * 3.0 in
+          let y equals 1000.0 in
+          x * y
+
+      declaration scope S4:
+        output a content decimal
+
+      scope S4:
+         definition a equals glob5 + 1.0
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn {}).unwrap();
+        assert_eq!(out.a, decimal("1946.5744"));
+        assert_eq!(out.b, A { y: true, z: decimal("2091") });
+        assert_eq!(s2(&S2In {}).unwrap().a, decimal("154"));
+        assert_eq!(s3(&S3In {}).unwrap().a, decimal("2480"));
+        assert_eq!(s4(&S4In {}).unwrap().a, decimal("6001"));
+    }
+
+    /// Top-level definitions are Rust functions too.
+    #[test]
+    fn derived() {
+        assert_eq!(glob1(), Ok(decimal("44.12")));
+        assert_eq!(glob4(Money::from_cents(100), decimal("2")), Ok(decimal("12")));
+    }
+}
+
+/// tests/name_resolution/good/toplevel_defs_simple.catala_en
+mod toplevel_defs_simple {
+    use super::*;
+    rustala! {
+      /// ## Test basic toplevel values defs
+      declaration glob1 content decimal equals 44.12
+
+      declaration scope S:
+        output a content boolean
+
+      scope S:
+         definition a equals glob1 >= 30.0
+    }
+
+    #[test]
+    fn catala() {
+        assert!(s(&SIn {}).unwrap().a);
+    }
+}
+
+/// tests/scope/good/dependency_graph_topdef.catala_en: a top-level function
+/// used by a scope that another scope calls.
+mod dependency_graph_topdef {
+    use super::*;
+    rustala! {
+      declaration double content integer
+        depends on x content integer
+        equals x * 2
+
+      declaration scope A:
+        output a content integer
+
+      scope A:
+        definition a equals double of 21
+
+      declaration scope B:
+        output b content integer
+
+      scope B:
+        definition b equals (output of A).a + 1
+    }
+
+    // Catala's test prints only the dependency graph; the values are derived.
+    #[test]
+    fn derived() {
+        assert_eq!(a(&AIn {}).unwrap().a, 42.into());
+        assert_eq!(b(&BIn {}).unwrap().b, 43.into());
+    }
+}
+
+/// tests/trace/good/funcall.catala_en, without the trace.
+mod trace_funcall {
+    use super::*;
+    rustala! {
+      declaration abs_f content integer depends on x content integer
+        equals if x > 0 then x else -x
+
+      declaration scope T:
+        output result content integer
+
+      scope T:
+        definition result equals
+          if 1 > 0 then
+            abs_f of -42
+          else
+            abs_f of -32
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(t(&TIn {}).unwrap().result, 42.into());
+    }
+}
+
+/// tests/trace/good/exceptions.catala_en, without the trace.
+mod trace_exceptions {
+    use super::*;
+    rustala! {
+      declaration ffalse content boolean depends on x content integer equals
+        false
+      declaration ftrue content boolean depends on x content integer equals
+        true
+
+      declaration scope T:
+        output tresult content integer
+
+      scope T:
+        label base
+        definition tresult equals if ffalse of 0 then 1 else 2
+
+        label level1
+        exception base
+        definition tresult under condition (ffalse of 1) consequence equals 10
+
+        label level1
+        exception base
+        definition tresult under condition (ffalse of 0) consequence equals 11
+
+        label level2
+        exception level1
+        definition tresult under condition (ffalse of 0) consequence equals 20
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(t(&TIn {}).unwrap().tresult, 2.into());
+    }
+}
+
+/// tests/trace/good/matching.catala_en, without the trace.
+mod trace_matching {
+    use super::*;
+    rustala! {
+      declaration enumeration E:
+        -- A
+        -- B content integer
+
+      declaration proj content integer depends on x content E
+        equals match x with pattern -- A : 0 -- B content i : i
+
+      declaration scope T:
+        output r1 content integer
+        output r2 content integer
+
+      scope T:
+        definition r1 equals
+          proj of A
+        definition r2 equals
+          proj of B content 2
+    }
+
+    #[test]
+    fn catala() {
+        let out = t(&TIn {}).unwrap();
+        assert_eq!((out.r1, out.r2), (0.into(), 2.into()));
+    }
+}
+
+/// tests/trace/good/var_context.catala_en, without the trace.
+mod trace_var_context {
+    use super::*;
+    rustala! {
+      declaration abs_f
+        content integer
+        depends on x content integer
+        equals
+          if x > 0 then x else -x
+
+      declaration scope S:
+        input i content integer
+        context ic content integer
+        context output oc content integer
+        output sr content integer
+
+      scope S:
+        definition ic equals abs_f of 10
+        definition oc equals abs_f of 100
+        definition sr equals i + ic + oc
+
+      declaration scope T:
+        output r content integer
+
+      scope T:
+        definition r equals (output of S with { -- i: 1 }).sr
+
+      declaration scope T2:
+        output r content integer
+
+      scope T2:
+        definition r equals (output of S with { -- i: 2 -- ic: abs_f of 20 -- oc: 200 }).sr
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(t(&TIn {}).unwrap().r, 111.into());
+        assert_eq!(t2(&T2In {}).unwrap().r, 222.into());
+    }
+}
+
+/// tests/name_resolution/good/unused_let_in.catala_en: `a` and `b` (`c`
+/// needs `let` on a tuple, `d` needs `assertion`).
+mod unused_let_in {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output a content integer
+        output b content integer
+
+      declaration top content integer equals
+        let dead_top equals 1 in
+        2
+
+      scope A:
+        definition a equals
+          let dead equals 1 in
+          2
+
+        definition b equals
+          let alive equals 40 in
+          alive + top
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!((out.a, out.b), (2.into(), 42.into()));
     }
 }

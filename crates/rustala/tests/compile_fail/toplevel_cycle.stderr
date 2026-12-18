@@ -1,0 +1,5 @@
+error: Cyclic dependency detected between the following top-level definitions: a → b → c → a (Catala doesn't support recursion).
+ --> tests/compile_fail/toplevel_cycle.rs:5:40
+  |
+5 |   declaration c content integer equals a + 1
+  |                                        ^

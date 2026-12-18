@@ -1,0 +1,5 @@
+error: The variable fact is used in one of its definitions (Catala doesn't support recursion).
+ --> tests/compile_fail/toplevel_recursive.rs:4:37
+  |
+4 |     equals if n = 0 then 1 else n * fact of (n - 1)
+  |                                     ^^^^

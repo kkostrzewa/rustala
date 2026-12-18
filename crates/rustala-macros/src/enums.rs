@@ -17,6 +17,8 @@ pub struct Types<'a> {
     /// Constructor name to the enumerations that have a case with that name,
     /// in declaration order.
     pub constructors: HashMap<String, Vec<&'a EnumDecl>>,
+    /// The types of the top-level definitions.
+    pub globals: HashMap<String, Type>,
 }
 
 fn duplicate(span: Span, message: String, first: Span) -> Error {
@@ -31,7 +33,7 @@ fn two_places(span: Span, message: String, other: Span, other_note: &str) -> Err
 
 impl<'a> Types<'a> {
     pub fn new(structs: &[&'a StructDecl], enums: &[&'a EnumDecl]) -> Result<Self> {
-        let mut types = Types { structs: HashMap::new(), enums: HashMap::new(), constructors: HashMap::new() };
+        let mut types = Types { structs: HashMap::new(), enums: HashMap::new(), constructors: HashMap::new(), globals: HashMap::new() };
         let mut seen: HashMap<String, Span> = HashMap::new();
         let names = structs.iter().map(|s| &s.name).chain(enums.iter().map(|e| &e.name));
         for name in names {
@@ -118,7 +120,10 @@ impl<'a> Types<'a> {
             Expr::Bool(..) => Some(Type::Boolean),
             Expr::Var(name) => match locals.iter().rev().find(|l| l.name == *name) {
                 Some(local) => local.ty.clone(),
-                None => vars.get(&name.to_string()).map(|v| v.ty.clone()),
+                None => match vars.get(&name.to_string()) {
+                    Some(v) => Some(v.ty.clone()),
+                    None => self.globals.get(&name.to_string()).cloned(),
+                },
             },
             Expr::Field(base, field) => match self.static_type(base, vars, locals)? {
                 Type::Named(name) => {
