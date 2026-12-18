@@ -1,0 +1,11 @@
+error: Definition of input variable 'baz' missing in this scope call
+  --> tests/compile_fail/catala_scope_call_missing.rs:16:28
+   |
+16 |     definition fizz equals output of Toto with {--bar: 1 }
+   |                            ^^^^^^
+
+error: Declaration of the missing input variable
+ --> tests/compile_fail/catala_scope_call_missing.rs:6:18
+  |
+6 |     input output baz content decimal
+  |                  ^^^

@@ -1,0 +1,5 @@
+error: The subscope a is used in the definition of its own input a.y (Catala doesn't support recursion).
+  --> tests/compile_fail/catala_scope_sub_vars_in_sub_var.rs:14:30
+   |
+14 |     definition a.y equals if a.x then 0 else 1
+   |                              ^

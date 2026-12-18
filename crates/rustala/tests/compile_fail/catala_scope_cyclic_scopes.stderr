@@ -1,0 +1,5 @@
+error: Cyclic dependency detected between the following scopes: A → B → A
+ --> tests/compile_fail/catala_scope_cyclic_scopes.rs:9:5
+  |
+9 |     a scope A
+  |     ^

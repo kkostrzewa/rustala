@@ -14,6 +14,10 @@ use crate::enums::{self, Local, Types};
 struct Cx<'a> {
     vars: &'a HashMap<String, &'a ScopeVar>,
     types: &'a Types<'a>,
+    /// Every scope of the program, for `output of` and sub-scopes.
+    scopes: &'a HashMap<String, &'a ScopeDecl>,
+    /// This scope's sub-scopes, with the scope each one calls.
+    subs: &'a HashMap<String, (&'a SubScope, &'a ScopeDecl)>,
 }
 
 fn rt() -> TokenStream {
@@ -88,11 +92,88 @@ pub fn generate(program: Program) -> Result<TokenStream> {
             return Err(Error::new(block.name.span(), format!("scope `{}` is not declared", block.name)));
         }
     }
+    let scopes: HashMap<String, &ScopeDecl> = decls.iter().map(|d| (d.name.to_string(), d)).collect();
+    for decl in &decls {
+        if let Some(other) = structs.iter().map(|s| &s.name).chain(enumerations.iter().map(|e| &e.name)).find(|n| **n == decl.name) {
+            let mut err = Error::new(
+                decl.name.span(),
+                format!("scope `{}` has the name of a type: a scope's name is also the type of its result", decl.name),
+            );
+            err.combine(Error::new(other.span(), "type declared here"));
+            return Err(err);
+        }
+        for (i, sub) in decl.subscopes.iter().enumerate() {
+            if !scopes.contains_key(&sub.scope.to_string()) {
+                return Err(Error::new(sub.scope.span(), format!("scope `{}` is not declared", sub.scope)));
+            }
+            let earlier = decl.vars.iter().map(|v| &v.name).chain(decl.subscopes[..i].iter().map(|s| &s.name));
+            if let Some(prev) = earlier.into_iter().find(|n| **n == sub.name) {
+                let mut err = Error::new(sub.name.span(), format!("`{}` is declared twice in scope `{}`", sub.name, decl.name));
+                err.combine(Error::new(prev.span(), "first declared here"));
+                return Err(err);
+            }
+        }
+    }
+    check_scope_cycles(&decls, &blocks)?;
     for decl in &decls {
         let mine: Vec<&ScopeBlock> = blocks.iter().filter(|b| b.name == decl.name).collect();
-        out.extend(scope(decl, &mine, &types)?);
+        out.extend(scope(decl, &mine, &types, &scopes)?);
     }
     Ok(out)
+}
+
+/// Scopes cannot call each other in a cycle, through sub-scopes or `output of`.
+fn check_scope_cycles(decls: &[ScopeDecl], blocks: &[ScopeBlock]) -> Result<()> {
+    // Each scope's callees, with where the call is written.
+    let mut calls: Vec<(String, Vec<(String, proc_macro2::Span)>)> = Vec::new();
+    for decl in decls {
+        let mut callees: Vec<(String, proc_macro2::Span)> =
+            decl.subscopes.iter().map(|s| (s.scope.to_string(), s.name.span())).collect();
+        for block in blocks.iter().filter(|b| b.name == decl.name) {
+            for def in &block.definitions {
+                let mut found = Vec::new();
+                if let Some(c) = &def.condition {
+                    c.scope_calls(&mut found);
+                }
+                def.consequence.scope_calls(&mut found);
+                callees.extend(found.into_iter().map(|(scope, span)| (scope.to_string(), span)));
+            }
+        }
+        calls.push((decl.name.to_string(), callees));
+    }
+    fn visit(
+        scope: &str,
+        calls: &[(String, Vec<(String, proc_macro2::Span)>)],
+        stack: &mut Vec<String>,
+        done: &mut Vec<String>,
+    ) -> Result<()> {
+        if done.iter().any(|d| d == scope) {
+            return Ok(());
+        }
+        stack.push(scope.to_string());
+        let callees = calls.iter().find(|(s, _)| s == scope).map(|(_, c)| c.as_slice()).unwrap_or(&[]);
+        for (callee, span) in callees {
+            if let Some(start) = stack.iter().position(|s| s == callee) {
+                // Like Catala, each scope is followed by the scope that uses it.
+                let mut names: Vec<&str> = stack[start..].iter().map(|s| s.as_str()).collect();
+                names.push(callee);
+                names.reverse();
+                return Err(Error::new(
+                    *span,
+                    format!("Cyclic dependency detected between the following scopes: {}", names.join(" → ")),
+                ));
+            }
+            visit(callee, calls, stack, done)?;
+        }
+        stack.pop();
+        done.push(scope.to_string());
+        Ok(())
+    }
+    let mut done = Vec::new();
+    for (scope, _) in &calls {
+        visit(scope, &calls, &mut Vec::new(), &mut done)?;
+    }
+    Ok(())
 }
 
 fn structure(s: &StructDecl) -> TokenStream {
@@ -115,55 +196,134 @@ struct Located<'a> {
     law: String,
 }
 
-fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types) -> Result<TokenStream> {
+/// A variable's definition tree, wrapped so that it is false when no rule
+/// applies: the default of a `condition`.
+fn false_by_default(tree: TokenStream, span: proc_macro2::Span) -> TokenStream {
+    let rt = rt();
+    let info = quote_spanned! {span=>
+        #rt::SourceInfo { label: ::core::option::Option::None, law: "", file: file!(), line: line!() }
+    };
+    quote!(#rt::Group::new(vec![#rt::Definition::always(#info, "false", || ::core::result::Result::Ok(false))]).with_exceptions(vec![#tree]))
+}
+
+/// Something computed in a scope's function, in dependency order.
+enum Node<'a> {
+    Var(&'a ScopeVar),
+    Sub(&'a SubScope, &'a ScopeDecl),
+}
+
+impl Node<'_> {
+    fn name(&self) -> &Ident {
+        match self {
+            Node::Var(v) => &v.name,
+            Node::Sub(s, _) => &s.name,
+        }
+    }
+}
+
+fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types, scopes: &HashMap<String, &ScopeDecl>) -> Result<TokenStream> {
     let rt = rt();
     let vars: HashMap<String, &ScopeVar> = decl.vars.iter().map(|v| (v.name.to_string(), v)).collect();
-    let cx = Cx { vars: &vars, types };
+    let subs: HashMap<String, (&SubScope, &ScopeDecl)> =
+        decl.subscopes.iter().map(|s| (s.name.to_string(), (s, scopes[&s.scope.to_string()]))).collect();
+    let cx = Cx { vars: &vars, types, scopes, subs: &subs };
 
-    // Definitions grouped by variable, in source order.
+    // Definitions grouped by variable, in source order. Inputs of a
+    // sub-scope `s` are grouped under `s.x`.
     let mut by_var: BTreeMap<String, Vec<Located>> = BTreeMap::new();
+    let mut by_sub: BTreeMap<String, BTreeMap<String, Vec<Located>>> = BTreeMap::new();
     for block in blocks {
         let law = block.docs.join("\n");
         for def in &block.definitions {
-            let Some(var) = vars.get(&def.variable.to_string()) else {
-                return Err(Error::new(
-                    def.variable.span(),
-                    format!("scope `{}` has no variable `{}`", decl.name, def.variable),
-                ));
+            let var = match &def.subscope {
+                Some(sub) => {
+                    let Some((_, callee)) = subs.get(&sub.to_string()) else {
+                        return Err(Error::new(sub.span(), format!("scope `{}` has no sub-scope `{sub}`", decl.name)));
+                    };
+                    let Some(var) = callee.vars.iter().find(|v| v.name == def.variable) else {
+                        return Err(Error::new(
+                            def.variable.span(),
+                            format!("scope `{}` has no variable `{}`", callee.name, def.variable),
+                        ));
+                    };
+                    if !var.is_settable() {
+                        let mut err = Error::new(
+                            def.variable.span(),
+                            "Invalid assignment to a subscope variable that is not tagged as input or context.",
+                        );
+                        err.combine(Error::new(var.name.span(), format!("`{}` is declared here", var.name)));
+                        return Err(err);
+                    }
+                    var
+                }
+                None => {
+                    let Some(var) = vars.get(&def.variable.to_string()) else {
+                        return Err(Error::new(
+                            def.variable.span(),
+                            format!("scope `{}` has no variable `{}`", decl.name, def.variable),
+                        ));
+                    };
+                    if var.kind == VarKind::Input {
+                        return Err(Error::new(
+                            def.variable.span(),
+                            format!("`{}` is an input of scope `{}` and cannot be defined inside it", def.variable, decl.name),
+                        ));
+                    }
+                    var
+                }
             };
-            if var.kind == VarKind::Input {
-                return Err(Error::new(
-                    def.variable.span(),
-                    format!("`{}` is an input of scope `{}` and cannot be defined inside it", def.variable, decl.name),
-                ));
-            }
             if var.condition && !matches!(def.consequence, Expr::Bool(..)) {
                 return Err(Error::new(
                     def.variable.span(),
                     format!("`{}` is a condition: define it with `rule {} ... fulfilled`", def.variable, def.variable),
                 ));
             }
-            by_var.entry(def.variable.to_string()).or_default().push(Located { def, law: law.clone() });
+            let located = Located { def, law: law.clone() };
+            match &def.subscope {
+                Some(sub) => by_sub.entry(sub.to_string()).or_default().entry(def.variable.to_string()).or_default().push(located),
+                None => by_var.entry(def.variable.to_string()).or_default().push(located),
+            }
         }
     }
 
-    let mut reads_anywhere: Vec<String> = Vec::new();
-    for defs in by_var.values() {
+    // Every input a sub-scope requires has a definition.
+    for (sub, callee) in subs.values() {
+        for var in callee.vars.iter().filter(|v| v.is_required()) {
+            if !by_sub.get(&sub.name.to_string()).is_some_and(|defs| defs.contains_key(&var.name.to_string())) {
+                let mut err = Error::new(
+                    sub.name.span(),
+                    format!(
+                        "This subscope variable is a mandatory input but no definition was provided: `definition {}.{} equals ...`",
+                        sub.name, var.name
+                    ),
+                );
+                err.combine(Error::new(var.name.span(), format!("input `{}` of scope `{}` is declared here", var.name, callee.name)));
+                return Err(err);
+            }
+        }
+    }
+
+    let reads_of = |defs: &[Located]| -> Vec<String> {
+        let mut reads = Vec::new();
         for l in defs {
-            let mut reads = Vec::new();
             if let Some(c) = &l.def.condition {
                 c.variables(&mut reads);
             }
             l.def.consequence.variables(&mut reads);
-            reads_anywhere.extend(reads.into_iter().map(|r| r.to_string()));
         }
+        reads.into_iter().map(|r| r.to_string()).collect()
+    };
+    let mut reads_anywhere: Vec<String> = Vec::new();
+    for defs in by_var.values().chain(by_sub.values().flat_map(|m| m.values())) {
+        reads_anywhere.extend(reads_of(defs));
     }
 
     // Variables computed inside the scope. A variable with no definition is
     // accepted only where Catala would not always fail on it: a context
     // variable (the caller may supply it), a condition (false by default) or
     // an internal variable that nothing reads (Catala only warns).
-    let mut computed: Vec<&ScopeVar> = Vec::new();
+    // Sub-scopes are always called, as Catala does.
+    let mut computed: Vec<Node> = Vec::new();
     for var in decl.vars.iter().filter(|v| v.kind != VarKind::Input) {
         let name = var.name.to_string();
         let defined = by_var.contains_key(&name);
@@ -177,16 +337,57 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types) -> Result<Toke
                     ),
                 ));
             }
-            computed.push(var);
+            computed.push(Node::Var(var));
         }
     }
+    for sub in &decl.subscopes {
+        let (_, callee) = subs[&sub.name.to_string()];
+        computed.push(Node::Sub(sub, callee));
+    }
 
-    let order = evaluation_order(decl, &computed, &by_var)?;
+    // What each computed node reads, among the computed nodes.
+    let mut deps: HashMap<String, Vec<String>> = HashMap::new();
+    for node in &computed {
+        let reads = match node {
+            Node::Var(v) => by_var.get(&v.name.to_string()).map(|d| reads_of(d)).unwrap_or_default(),
+            Node::Sub(s, _) => {
+                let mut reads = Vec::new();
+                for (var, defs) in by_sub.get(&s.name.to_string()).into_iter().flatten() {
+                    let mut idents = Vec::new();
+                    for l in defs {
+                        if let Some(c) = &l.def.condition {
+                            c.variables(&mut idents);
+                        }
+                        l.def.consequence.variables(&mut idents);
+                    }
+                    if let Some(own) = idents.iter().find(|i| ***i == s.name) {
+                        return Err(Error::new(
+                            own.span(),
+                            format!(
+                                "The subscope {} is used in the definition of its own input {}.{} (Catala doesn't support recursion).",
+                                s.name, s.name, var
+                            ),
+                        ));
+                    }
+                    reads.extend(idents.into_iter().map(|i| i.to_string()));
+                }
+                reads
+            }
+        };
+        let mut names: Vec<String> = Vec::new();
+        for r in reads {
+            if computed.iter().any(|n| *n.name() == r) && !names.contains(&r) {
+                names.push(r);
+            }
+        }
+        deps.insert(node.name().to_string(), names);
+    }
+    let order = evaluation_order(decl, computed, &deps)?;
 
     let in_name = format_ident!("{}In", decl.name);
     let out_name = format_ident!("{}Out", decl.name);
     let fn_name = snake_case(&decl.name);
-    let in_fields = decl.vars.iter().filter(|v| v.kind == VarKind::Input || v.context).map(|v| {
+    let in_fields = decl.vars.iter().filter(|v| v.is_settable()).map(|v| {
         let name = &v.name;
         let ty = rust_type(&v.ty);
         if v.context {
@@ -195,18 +396,35 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types) -> Result<Toke
             quote!(pub #name: #ty)
         }
     });
-    let out_fields = decl.vars.iter().filter(|v| v.kind == VarKind::Output).map(|v| {
-        let name = &v.name;
-        let ty = rust_type(&v.ty);
+    let mut out_fields: Vec<TokenStream> = decl
+        .vars
+        .iter()
+        .filter(|v| v.is_output())
+        .map(|v| {
+            let name = &v.name;
+            let ty = rust_type(&v.ty);
+            quote!(pub #name: #ty)
+        })
+        .collect();
+    out_fields.extend(decl.subscopes.iter().filter(|s| s.output).map(|s| {
+        let name = &s.name;
+        let ty = rust_type(&Type::Named(s.scope.clone()));
         quote!(pub #name: #ty)
-    });
+    }));
     let input_bindings = decl.vars.iter().filter(|v| v.kind == VarKind::Input).map(|v| {
         let name = &v.name;
         let ty = rust_type(&v.ty);
         quote!(let #name: &#ty = &input.#name;)
     });
     let mut computations = Vec::new();
-    for var in &order {
+    for node in &order {
+        let var = match node {
+            Node::Var(var) => var,
+            Node::Sub(sub, callee) => {
+                computations.push(subscope_call(sub, callee, by_sub.get(&sub.name.to_string()), &cx)?);
+                continue;
+            }
+        };
         let name = &var.name;
         let name_str = name.to_string();
         let ty = rust_type(&var.ty);
@@ -214,11 +432,7 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types) -> Result<Toke
             Some(defs) => {
                 let mut tree = definition_tree(&name_str, defs, &cx)?;
                 if var.condition {
-                    let span = var.name.span();
-                    let info = quote_spanned! {span=>
-                        #rt::SourceInfo { label: ::core::option::Option::None, law: "", file: file!(), line: line!() }
-                    };
-                    tree = quote!(#rt::Group::new(vec![#rt::Definition::always(#info, "false", || ::core::result::Result::Ok(false))]).with_exceptions(vec![#tree]));
+                    tree = false_by_default(tree, var.name.span());
                 }
                 quote!(#rt::resolve(#name_str, &#tree)?)
             }
@@ -235,7 +449,24 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types) -> Result<Toke
         };
         computations.push(quote! { let #name: #ty = #value; });
     }
-    let outputs = decl.vars.iter().filter(|v| v.kind == VarKind::Output).map(|v| &v.name);
+    let mut outputs: Vec<TokenStream> = decl
+        .vars
+        .iter()
+        .filter(|v| v.is_output())
+        .map(|v| {
+            let name = &v.name;
+            // Inputs are bound by reference.
+            if v.kind == VarKind::Input {
+                quote!(#name: #name.clone())
+            } else {
+                quote!(#name)
+            }
+        })
+        .collect();
+    outputs.extend(decl.subscopes.iter().filter(|s| s.output).map(|s| {
+        let name = &s.name;
+        quote!(#name)
+    }));
 
     let mut fn_docs = decl.docs.clone();
     for block in blocks {
@@ -249,6 +480,8 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types) -> Result<Toke
     let fn_docs = docs_attr(&fn_docs);
     let in_doc = format!(" Inputs of scope `{}`. A `context` variable is `None` unless the caller overrides it.", decl.name);
     let out_doc = format!(" Outputs of scope `{}`.", decl.name);
+    let alias_doc = format!(" The result of scope `{}`, as Catala names its type.", decl.name);
+    let scope_name = &decl.name;
 
     Ok(quote! {
         #[doc = #in_doc]
@@ -259,8 +492,11 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types) -> Result<Toke
         #[derive(Clone, Debug, PartialEq)]
         pub struct #out_name { #(#out_fields,)* }
 
+        #[doc = #alias_doc]
+        pub type #scope_name = #out_name;
+
         #fn_docs
-        #[allow(unused_variables, unreachable_code, unreachable_patterns, clippy::redundant_clone, clippy::diverging_sub_expression)]
+        #[allow(unused_variables, unreachable_code, unreachable_patterns, non_snake_case, clippy::redundant_clone, clippy::diverging_sub_expression, clippy::disallowed_names)]
         pub fn #fn_name(input: &#in_name) -> ::core::result::Result<#out_name, #rt::Error> {
             #(#input_bindings)*
             #(#computations)*
@@ -269,43 +505,56 @@ fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types) -> Result<Toke
     })
 }
 
-/// Computed variables ordered so that each comes after the ones it reads.
-fn evaluation_order<'a>(
-    decl: &ScopeDecl,
-    computed: &[&'a ScopeVar],
-    by_var: &BTreeMap<String, Vec<Located>>,
-) -> Result<Vec<&'a ScopeVar>> {
-    let mut deps: HashMap<String, Vec<String>> = HashMap::new();
-    for var in computed {
-        let mut reads = Vec::new();
-        for l in by_var.get(&var.name.to_string()).into_iter().flatten() {
-            if let Some(c) = &l.def.condition {
-                c.variables(&mut reads);
+/// `let sub: Callee = callee(&CalleeIn { ... })?;`, with each input from the
+/// caller's `definition sub.x ...`.
+fn subscope_call(sub: &SubScope, callee: &ScopeDecl, defs: Option<&BTreeMap<String, Vec<Located>>>, cx: &Cx) -> Result<TokenStream> {
+    let rt = rt();
+    let mut fields = Vec::new();
+    for var in callee.vars.iter().filter(|v| v.is_settable()) {
+        let name = &var.name;
+        let qualified = format!("{}.{}", sub.name, var.name);
+        let value = match defs.and_then(|d| d.get(&var.name.to_string())) {
+            None if var.context => quote!(::core::option::Option::None),
+            // Required inputs were checked above: this is an input condition.
+            None => quote!(false),
+            Some(defs) => {
+                let tree = definition_tree(&qualified, defs, cx)?;
+                if var.context {
+                    // The callee's own definitions apply when none of the caller's does.
+                    quote!(#rt::resolve_optional(#qualified, &#tree)?)
+                } else if var.condition {
+                    let tree = false_by_default(tree, var.name.span());
+                    quote!(#rt::resolve(#qualified, &#tree)?)
+                } else {
+                    quote!(#rt::resolve(#qualified, &#tree)?)
+                }
             }
-            l.def.consequence.variables(&mut reads);
-        }
-        let mut names: Vec<String> = Vec::new();
-        for r in reads {
-            let r = r.to_string();
-            if computed.iter().any(|v| v.name == r) && !names.contains(&r) {
-                names.push(r);
-            }
-        }
-        deps.insert(var.name.to_string(), names);
+        };
+        fields.push(quote!(#name: #value));
     }
+    let name = &sub.name;
+    let ty = &callee.name;
+    let in_name = format_ident!("{}In", callee.name);
+    let fn_name = snake_case(&callee.name);
+    Ok(quote! {
+        let #name: #ty = self::#fn_name(&#in_name { #(#fields,)* })?;
+    })
+}
 
-    let mut order: Vec<&ScopeVar> = Vec::new();
-    let mut remaining: Vec<&ScopeVar> = computed.to_vec();
+/// Computed nodes ordered so that each comes after the ones it reads.
+fn evaluation_order<'a>(decl: &ScopeDecl, computed: Vec<Node<'a>>, deps: &HashMap<String, Vec<String>>) -> Result<Vec<Node<'a>>> {
+    let mut order: Vec<Node> = Vec::new();
+    let mut remaining = computed;
     while !remaining.is_empty() {
         let ready = remaining
             .iter()
-            .position(|v| deps[&v.name.to_string()].iter().all(|d| order.iter().any(|o| o.name == *d)));
+            .position(|n| deps[&n.name().to_string()].iter().all(|d| order.iter().any(|o| *o.name() == *d)));
         match ready {
             Some(i) => order.push(remaining.remove(i)),
             None => {
-                let names: Vec<String> = remaining.iter().map(|v| format!("`{}`", v.name)).collect();
+                let names: Vec<String> = remaining.iter().map(|n| format!("`{}`", n.name())).collect();
                 return Err(Error::new(
-                    remaining[0].name.span(),
+                    remaining[0].name().span(),
                     format!("in scope `{}`, these variables depend on each other in a cycle: {}", decl.name, names.join(", ")),
                 ));
             }
@@ -491,15 +740,41 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::Var(_) | Expr::Field(..) if path(e).is_some() => {
             let (root, fields) = path(e).unwrap();
             if !locals.iter().any(|l| l.name == *root) && !cx.vars.contains_key(&root.to_string()) {
-                return Err(Error::new(root.span(), format!("unknown variable `{root}`")));
+                match cx.subs.get(&root.to_string()) {
+                    Some((_, callee)) => {
+                        if let Some(field) = fields.first() {
+                            check_output(callee, field)?;
+                        }
+                    }
+                    None => return Err(Error::new(root.span(), format!("unknown variable `{root}`"))),
+                }
             }
             quote!(#root #(.#fields)* .clone())
         }
         Expr::Var(_) => unreachable!(),
         Expr::Field(base, field) => {
+            if let Expr::ScopeCall(scope, ..) = base.as_ref() {
+                if let Some(callee) = cx.scopes.get(&scope.to_string()) {
+                    check_output(callee, field)?;
+                }
+            }
             let base = expr(base, cx, locals)?;
             quote!((#base).#field)
         }
+        Expr::Let(name, value, body) => {
+            let ty = cx.types.static_type(value, cx.vars, locals);
+            let value = expr(value, cx, locals)?;
+            let mut inner = locals.to_vec();
+            inner.push(Local { name: name.clone(), ty });
+            let body = expr(body, cx, &inner)?;
+            quote!({ let #name = #value; #body })
+        }
+        Expr::StructLit(name, fields) => {
+            let values = fields.iter().map(|(_, e)| expr(e, cx, locals)).collect::<Result<Vec<_>>>()?;
+            let names = fields.iter().map(|(f, _)| f);
+            quote!(#name { #(#names: #values,)* })
+        }
+        Expr::ScopeCall(scope, args, span) => scope_call(scope, args, *span, cx, locals)?,
         Expr::Neg(inner, span) => {
             let inner = expr(inner, cx, locals)?;
             quote_spanned!(*span=> (-&(#inner)))
@@ -612,6 +887,80 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::Impossible(span) => quote_spanned! {*span=>
             return ::core::result::Result::Err(#rt::Error::Impossible { file: file!(), line: line!() })
         },
+    })
+}
+
+/// Callers can read only a scope's outputs.
+fn check_output(callee: &ScopeDecl, field: &Ident) -> Result<()> {
+    let is_output = callee.vars.iter().any(|v| v.name == *field && v.is_output())
+        || callee.subscopes.iter().any(|s| s.name == *field && s.output);
+    if is_output {
+        return Ok(());
+    }
+    let mut err = Error::new(field.span(), format!("Variable {field} is not a declared output of scope {}.", callee.name));
+    err.combine(Error::new(callee.name.span(), format!("scope {} is declared here", callee.name)));
+    Err(err)
+}
+
+/// `output of Scope with { -- x: e ... }`, checked the way Catala does.
+fn scope_call(scope: &Ident, args: &[(Ident, Expr)], span: proc_macro2::Span, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
+    let Some(callee) = cx.scopes.get(&scope.to_string()) else {
+        return Err(Error::new(scope.span(), format!("scope `{scope}` is not declared")));
+    };
+    for (i, (name, _)) in args.iter().enumerate() {
+        if args[..i].iter().any(|(earlier, _)| earlier == name) {
+            return Err(Error::new(name.span(), format!("Duplicate definition of scope input variable '{name}'.")));
+        }
+    }
+    // In Catala's order: unknown names, then missing inputs, then variables
+    // that are not inputs.
+    let no_input = |name: &Ident| {
+        let mut err = Error::new(name.span(), format!("Scope {} has no input variable {name}.", callee.name));
+        err.combine(Error::new(callee.name.span(), format!("Scope {} declared here", callee.name)));
+        err
+    };
+    for (name, _) in args {
+        if !callee.vars.iter().any(|v| v.name == *name) {
+            return Err(no_input(name));
+        }
+    }
+    for var in callee.vars.iter().filter(|v| v.is_required()) {
+        if !args.iter().any(|(name, _)| *name == var.name) {
+            let mut err = Error::new(span, format!("Definition of input variable '{}' missing in this scope call", var.name));
+            err.combine(Error::new(var.name.span(), "Declaration of the missing input variable"));
+            return Err(err);
+        }
+    }
+    for (name, _) in args {
+        if !callee.vars.iter().any(|v| v.name == *name && v.is_settable()) {
+            return Err(no_input(name));
+        }
+    }
+    let mut fields = Vec::new();
+    for var in callee.vars.iter().filter(|v| v.is_settable()) {
+        let name = &var.name;
+        let value = match args.iter().find(|(arg, _)| arg == name) {
+            Some((_, e)) => {
+                let e = expr(e, cx, locals)?;
+                if var.context {
+                    quote!(::core::option::Option::Some(#e))
+                } else {
+                    e
+                }
+            }
+            None if var.context => quote!(::core::option::Option::None),
+            None => quote!(false),
+        };
+        fields.push(quote!(#name: #value));
+    }
+    let in_name = format_ident!("{}In", callee.name);
+    let fn_name = snake_case(&callee.name);
+    // Not `?`, for the same reason as division.
+    Ok(quote_spanned! {span=>
+        (match self::#fn_name(&#in_name { #(#fields,)* }) {
+            ::core::result::Result::Ok(result) => result,
+            ::core::result::Result::Err(e) => return ::core::result::Result::Err(e),
+        })
     })
 }
 

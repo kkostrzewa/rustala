@@ -1,0 +1,11 @@
+error: Invalid assignment to a subscope variable that is not tagged as input or context.
+  --> tests/compile_fail/catala_io_inputing_to_not_input.rs:15:18
+   |
+15 |     definition a.a equals 0
+   |                  ^
+
+error: `a` is declared here
+ --> tests/compile_fail/catala_io_inputing_to_not_input.rs:6:12
+  |
+6 |     output a content integer
+  |            ^

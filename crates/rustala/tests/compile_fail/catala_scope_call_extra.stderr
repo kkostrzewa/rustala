@@ -1,0 +1,11 @@
+error: Scope Toto has no input variable biz.
+  --> tests/compile_fail/catala_scope_call_extra.rs:16:51
+   |
+16 |     definition fizz equals output of Toto with {--biz: 1}
+   |                                                   ^^^
+
+error: Scope Toto declared here
+ --> tests/compile_fail/catala_scope_call_extra.rs:4:21
+  |
+4 |   declaration scope Toto:
+  |                     ^^^^

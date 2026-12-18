@@ -1,0 +1,11 @@
+error: Variable a is not a declared output of scope A.
+  --> tests/compile_fail/catala_io_using_non_output.rs:17:41
+   |
+17 |     definition assertion_holds equals a.a = 0
+   |                                         ^
+
+error: scope A is declared here
+ --> tests/compile_fail/catala_io_using_non_output.rs:6:21
+  |
+6 |   declaration scope A:
+  |                     ^
