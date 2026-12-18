@@ -23,6 +23,7 @@ mod builtins;
 mod codegen;
 mod enums;
 mod french;
+mod infer;
 mod modules;
 mod parse;
 mod states;

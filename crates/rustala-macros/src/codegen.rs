@@ -386,6 +386,8 @@ pub fn generate(mut program: Program) -> Result<TokenStream> {
     }
     check_scope_cycles(&decls, &blocks)?;
     check_topdef_cycles(&topdefs[..own_topdefs])?;
+    // Experimental: fix to `()` the type variables nothing determines.
+    crate::infer::run(&topdefs[..own_topdefs], &decls[..own_decls], &blocks, &types, &globals);
     for t in &topdefs[..own_topdefs] {
         out.extend(topdef(t, &types, &scopes, &globals)?);
     }
@@ -1820,6 +1822,9 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             quote!({ let #pattern = #value; #body })
         }
         Expr::List(items, span) => {
+            if items.is_empty() && matches!(crate::infer::pin(e), Some(crate::infer::Pin::Unit)) {
+                return Ok(quote_spanned!(*span=> ::std::vec::Vec::<()>::new()));
+            }
             let items = items.iter().map(|e| expr(e, cx, locals)).collect::<Result<Vec<_>>>()?;
             quote_spanned!(*span=> ::std::vec![#(#items),*])
         }
@@ -1889,7 +1894,7 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let case = Ident::new(&case.to_string(), c.case.span());
             if decl.builtin {
                 return match (index, content) {
-                    (0, None) if cx.unit_absent.get() => Ok(quote_spanned!(c.case.span()=> ::core::option::Option::<()>::None)),
+                    (0, None) if cx.unit_absent.get() || matches!(crate::infer::pin(e), Some(crate::infer::Pin::Unit)) => Ok(quote_spanned!(c.case.span()=> ::core::option::Option::<()>::None)),
                     (0, None) => Ok(quote_spanned!(c.case.span()=> ::core::option::Option::None)),
                     (0, Some(_)) => Err(Error::new(c.case.span(), "the constructor Absent has no content")),
                     (_, Some(content)) => {
@@ -1969,7 +1974,16 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             builtin_call(module, name, args, *span, cx, locals)?
         }
         Expr::Call(function, args, span) => {
+            // The inference pass's type arguments, when it found any, cover
+            // those of `polymorphic_call`.
             let pinned = cx.pinned.take();
+            let pinned = match crate::infer::pin(e) {
+                Some(crate::infer::Pin::Call(pins)) => {
+                    let args = pins.iter().map(|&p| if p { quote!(()) } else { quote!(_) });
+                    Some(quote!(::<#(#args),*>))
+                }
+                _ => pinned,
+            };
             // Like Catala, a function of several parameters may be given one
             // tuple of its arguments. Parameters marked
             // `#[implicit_position_argument]` are not written by the caller.
