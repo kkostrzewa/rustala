@@ -304,3 +304,38 @@ mod own_month {
         }
     }
 }
+
+/// A program's own `Period` hides the standard library's eponymous
+/// structure, which stays reachable as `Period.Period`.
+mod own_period {
+    use super::*;
+    rustala! {
+      declaration structure Period:
+        data start content date
+        data days content integer
+
+      declaration scope P:
+        output mine content Period
+        output std content Period.Period
+        output std_days content duration
+        output months content list of Period.Period
+
+      scope P:
+        definition mine equals Period { -- start: |2024-01-01| -- days: 3 }
+        definition std equals Period.Period { -- begin: |2024-01-30| -- end: |2024-03-02| }
+        definition std_days equals Period.duration of std
+        definition months equals Period.split_by_month of std
+    }
+
+    #[test]
+    fn derived() {
+        let out = p(&PIn {}).unwrap();
+        assert_eq!(out.mine.days, Integer::from(3));
+        assert_eq!(out.std.end, date("2024-03-02"));
+        // derived: 2 + 29 + 2 days.
+        assert_eq!(out.std_days, Duration::new(0, 0, 33));
+        assert_eq!(out.months.len(), 3);
+        assert_eq!(out.months[1].begin, date("2024-02-01"));
+        assert_eq!(out.months[1].end, date("2024-02-29"));
+    }
+}

@@ -86,7 +86,7 @@ impl<'a> Types<'a> {
         };
         // The program's own enumerations hide the standard library's.
         let own: Vec<&'a EnumDecl> =
-            candidates.iter().copied().filter(|d| !crate::builtins::is_stdlib_enum(&d.name.to_string())).collect();
+            candidates.iter().copied().filter(|d| !crate::builtins::is_stdlib_type(&d.name.to_string())).collect();
         let candidates = if own.is_empty() { candidates.clone() } else { own };
         let decl = match &c.enumeration {
             Some(enumeration) => {
@@ -281,7 +281,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
 /// standard library's.
 pub fn path(e: &EnumDecl) -> TokenStream {
     let name = &e.name;
-    crate::builtins::enum_path(&name.to_string()).unwrap_or_else(|| quote!(#name))
+    crate::builtins::type_path(&name.to_string()).unwrap_or_else(|| quote!(#name))
 }
 
 pub fn enumeration(e: &EnumDecl, rust_type: impl Fn(&Type) -> TokenStream, docs: TokenStream) -> TokenStream {

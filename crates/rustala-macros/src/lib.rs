@@ -29,6 +29,7 @@ use proc_macro::TokenStream;
 
 #[proc_macro]
 pub fn rustala(input: TokenStream) -> TokenStream {
+    builtins::record_declared_types(proc_macro2::TokenStream::from(input.clone()));
     let tokens = proc_macro2::TokenStream::from(input.clone());
     let mut program = syn::parse_macro_input!(input as ast::Program);
     if let Some(module) = &program.missing {
