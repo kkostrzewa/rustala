@@ -1,0 +1,20 @@
+error[E0308]: mismatched types
+  --> tests/compile_fail/catala_typing_err2.rs:25:38
+   |
+ 3 | / rustala::rustala! {
+ 4 | |   declaration enumeration Enum:
+ 5 | |     -- Int content integer
+ 6 | |     -- Dec content decimal
+...  |
+25 | |     definition a equals number of (z ++ 1.1) / 2
+   | |                                      ^ expected `&[Structure]`, found `&Decimal`
+26 | | }
+   | |_- arguments to this function are incorrect
+   |
+   = note: expected reference `&[Structure]`
+              found reference `&Decimal`
+note: function defined here
+  --> $WORKSPACE/crates/rustala-runtime/src/list.rs
+   |
+   | pub fn concat<T: Clone>(a: &[T], b: &[T]) -> Vec<T> {
+   |        ^^^^^^
