@@ -1,0 +1,10 @@
+[package]
+name = "rustala"
+description = "Catala-flavoured rules in Rust"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+rustala-runtime = { path = "../rustala-runtime" }
+rustala-macros = { path = "../rustala-macros" }

@@ -1,0 +1,9 @@
+[package]
+name = "rustala-macros"
+description = "The rustala! macro (placeholder)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+proc-macro = true

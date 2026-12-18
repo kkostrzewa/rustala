@@ -1,0 +1,11 @@
+[package]
+name = "rustala-runtime"
+description = "Runtime for Rustala: default logic and Catala's value types"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+num-bigint.workspace = true
+num-rational.workspace = true
+num-traits.workspace = true
