@@ -1,0 +1,11 @@
+error: The variable y is bound in pattern B but not in pattern A.
+  --> tests/compile_fail/catala_enum_or_pattern_different_vars.rs:15:35
+   |
+15 |       -- A content x or B content y: x
+   |                                   ^
+
+error: pattern A
+  --> tests/compile_fail/catala_enum_or_pattern_different_vars.rs:15:10
+   |
+15 |       -- A content x or B content y: x
+   |          ^

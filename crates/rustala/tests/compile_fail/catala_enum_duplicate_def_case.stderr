@@ -1,0 +1,11 @@
+error: Duplicate constructor Case1 in enumeration E
+ --> tests/compile_fail/catala_enum_duplicate_def_case.rs:8:8
+  |
+8 |     -- Case1
+  |        ^^^^^
+
+error: first seen here
+ --> tests/compile_fail/catala_enum_duplicate_def_case.rs:6:8
+  |
+6 |     -- Case1 content integer
+  |        ^^^^^

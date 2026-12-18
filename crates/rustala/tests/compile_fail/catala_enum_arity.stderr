@@ -1,0 +1,5 @@
+error: This pattern has 3 arguments, while 2 are expected by constructor Two.
+  --> tests/compile_fail/catala_enum_arity.rs:21:22
+   |
+21 |       -- Two content (a, x, y): x
+   |                      ^

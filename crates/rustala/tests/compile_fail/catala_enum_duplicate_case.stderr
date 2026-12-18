@@ -1,0 +1,11 @@
+error: The constructor Case3 has been matched twice.
+  --> tests/compile_fail/catala_enum_duplicate_case.rs:18:10
+   |
+18 |       -- Case3 : true
+   |          ^^^^^
+
+error: first seen here
+  --> tests/compile_fail/catala_enum_duplicate_case.rs:17:10
+   |
+17 |       -- Case3 : false
+   |          ^^^^^

@@ -1,0 +1,11 @@
+error: The variable x is bound several times in this pattern.
+  --> tests/compile_fail/catala_enum_or_pattern_duplicate_var.rs:15:24
+   |
+15 |       -- C content (x, x) or D content (x, x): x
+   |                        ^
+
+error: first seen here
+  --> tests/compile_fail/catala_enum_or_pattern_duplicate_var.rs:15:21
+   |
+15 |       -- C content (x, x) or D content (x, x): x
+   |                     ^
