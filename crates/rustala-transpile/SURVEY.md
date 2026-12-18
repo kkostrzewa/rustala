@@ -45,8 +45,8 @@ and the standard library's French names `Période`, `début` and `fin`, and
 `nom_mois` and `année` of `MoisAnnée`, translate when written without their
 module (PR 46). The transpiler now emits `#[json = "..."] T` values instead
 of commenting them out, and `rustala!` accepts a constructor qualified by
-its module only (`Mod_def.Yes`), and keeps `#[implicit_position_argument]`
-instead of commenting it out. catala-examples gives 58 of 59, with
+its module only (`Mod_def.Yes`) (PR 47). The transpiler also keeps
+`#[implicit_position_argument]` (PR 48). catala-examples gives 58 of 59, with
 124 of 124 test scopes passing, and Catala's tests 176 of 178, with 195 of
 195. `attributes/good/implicit_pos` has no assertions, so its pass checks
 only that it runs: its `code_location` values name the generated `.rs`
