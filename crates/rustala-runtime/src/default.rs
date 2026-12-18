@@ -56,6 +56,18 @@ pub enum Error {
     Impossible { file: &'static str, line: u32 },
     /// A division's divisor evaluated to zero.
     DivisionByZero { file: &'static str, line: u32 },
+    /// `date + duration` landed on a day its month does not have, and the
+    /// scope sets no rounding mode (`date round up` or `date round down`).
+    AmbiguousDateComputation { file: &'static str, line: u32 },
+    /// Durations in different units (days against months or years) were
+    /// compared.
+    UncomparableDurations { file: &'static str, line: u32 },
+    /// A duration with months or years was divided.
+    DurationsNotInDays { file: &'static str, line: u32 },
+    /// `Date.of_year_month_day` was given a day that does not exist.
+    InvalidDate { year: crate::Integer, month: crate::Integer, day: crate::Integer, file: &'static str, line: u32 },
+    /// A date or duration is too large for the integers it is stored in.
+    Overflow { file: &'static str, line: u32 },
 }
 
 impl fmt::Display for Error {
@@ -73,6 +85,18 @@ impl fmt::Display for Error {
             }
             Error::Impossible { file, line } => write!(f, "\"impossible\" computation reached ({file}:{line})"),
             Error::DivisionByZero { file, line } => write!(f, "division by zero ({file}:{line})"),
+            Error::AmbiguousDateComputation { file, line } => {
+                write!(f, "ambiguous date computation with no rounding mode specified ({file}:{line})")
+            }
+            Error::UncomparableDurations { file, line } => write!(
+                f,
+                "ambiguous comparison between durations in different units (e.g. months vs. days) ({file}:{line})"
+            ),
+            Error::DurationsNotInDays { file, line } => write!(f, "dividing durations that are not in days ({file}:{line})"),
+            Error::InvalidDate { year, month, day, file, line } => {
+                write!(f, "|{year:04}-{month:02}-{day:02}| is not a valid date ({file}:{line})")
+            }
+            Error::Overflow { file, line } => write!(f, "date or duration out of range ({file}:{line})"),
         }
     }
 }

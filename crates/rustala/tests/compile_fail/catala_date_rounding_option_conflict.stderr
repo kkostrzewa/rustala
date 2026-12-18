@@ -1,0 +1,11 @@
+error: You cannot set multiple date rounding modes.
+  --> tests/compile_fail/catala_date_rounding_option_conflict.rs:11:5
+   |
+11 |     date round down
+   |     ^^^^
+
+error: another rounding mode is set here
+  --> tests/compile_fail/catala_date_rounding_option_conflict.rs:13:5
+   |
+13 |     date round up
+   |     ^^^^

@@ -1,17 +1,73 @@
-error[E0277]: cannot multiply `&num_bigint::bigint::BigInt` by `&Decimal`
+error[E0277]: Catala cannot multiply `num_bigint::bigint::BigInt` by `Decimal`
  --> tests/compile_fail/type_mismatch.rs:6:27
   |
-6 |     definition x equals i * 30%
-  |                           ^ no implementation for `&num_bigint::bigint::BigInt * &Decimal`
+1 | / rustala::rustala! {
+2 | |   declaration scope S:
+3 | |     input i content integer
+4 | |     output x content money
+5 | |   scope S:
+6 | |     definition x equals i * 30%
+  | |                           ^ no `*` for these types
+7 | | }
+  | |_- required by a bound introduced by this call
   |
-  = help: the trait `Mul<&Decimal>` is not implemented for `&num_bigint::bigint::BigInt`
-  = help: the following other types implement trait `Mul<Rhs>`:
-            `&num_bigint::bigint::BigInt` implements `Mul<&i128>`
-            `&num_bigint::bigint::BigInt` implements `Mul<&i16>`
-            `&num_bigint::bigint::BigInt` implements `Mul<&i32>`
-            `&num_bigint::bigint::BigInt` implements `Mul<&i64>`
-            `&num_bigint::bigint::BigInt` implements `Mul<&i8>`
-            `&num_bigint::bigint::BigInt` implements `Mul<&isize>`
-            `&num_bigint::bigint::BigInt` implements `Mul<&u128>`
-            `&num_bigint::bigint::BigInt` implements `Mul<&u16>`
-          and $N others
+  = help: the trait `Times<Decimal>` is not implemented for `num_bigint::bigint::BigInt`
+help: `num_bigint::bigint::BigInt` implements trait `Times<Rhs>`
+ --> $WORKSPACE/crates/rustala-runtime/src/ops.rs
+  |
+  |           $(impl $trait<$b> for $a {
+  |             ^^^^^^^^^^^^^^^^^^^^^^ `Times`
+...
+  | / infallible!(Times, times, *:
+  | |     BigInt, BigInt => BigInt;
+  | |     Decimal, Decimal => Decimal;
+  | |     Money, Decimal => Money;
+  | |     Decimal, Money => Money;
+  | | );
+  | |_- in this macro invocation
+...
+  |   impl Times<Money> for BigInt {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Times<Money>`
+...
+  |   impl Times<Duration> for BigInt {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Times<rustala::Duration>`
+note: required by a bound in `rustala::rustala_runtime::ops::mul`
+ --> $WORKSPACE/crates/rustala-runtime/src/ops.rs
+  |
+  | pub fn mul<A: Times<B>, B>(a: &A, b: &B, site: Site) -> Result<A::Output, Error> {
+  |               ^^^^^^^^ required by this bound in `mul`
+  = note: this error originates in the macro `infallible` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: Catala cannot multiply `num_bigint::bigint::BigInt` by `Decimal`
+ --> tests/compile_fail/type_mismatch.rs:1:1
+  |
+1 | / rustala::rustala! {
+2 | |   declaration scope S:
+3 | |     input i content integer
+4 | |     output x content money
+5 | |   scope S:
+6 | |     definition x equals i * 30%
+7 | | }
+  | |_^ no `*` for these types
+  |
+  = help: the trait `Times<Decimal>` is not implemented for `num_bigint::bigint::BigInt`
+help: `num_bigint::bigint::BigInt` implements trait `Times<Rhs>`
+ --> $WORKSPACE/crates/rustala-runtime/src/ops.rs
+  |
+  |           $(impl $trait<$b> for $a {
+  |             ^^^^^^^^^^^^^^^^^^^^^^ `Times`
+...
+  | / infallible!(Times, times, *:
+  | |     BigInt, BigInt => BigInt;
+  | |     Decimal, Decimal => Decimal;
+  | |     Money, Decimal => Money;
+  | |     Decimal, Money => Money;
+  | | );
+  | |_- in this macro invocation
+...
+  |   impl Times<Money> for BigInt {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Times<Money>`
+...
+  |   impl Times<Duration> for BigInt {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Times<rustala::Duration>`
+  = note: this error originates in the macro `rustala::rustala` which comes from the expansion of the macro `infallible` (in Nightly builds, run with -Z macro-backtrace for more info)

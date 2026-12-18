@@ -6,7 +6,9 @@
 //! `tests/arithmetic`, `tests/dec` and `tests/money`, and the sub-scope tests
 //! in `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`,
 //! and the top-level definition tests of `tests/name_resolution`, `tests/trace`,
-//! `tests/scope` and `tests/func`.
+//! `tests/scope` and `tests/func`, the date tests of `tests/date`,
+//! `tests/typing/good/overload`, `tests/name_resolution/good/keywords` and
+//! `tests/stdlib/date`.
 //! Each module names the file it ports.
 //!
 //! Assertions marked "Catala:" check the result recorded in that file's
@@ -2351,5 +2353,468 @@ mod unused_let_in {
     fn catala() {
         let out = a(&AIn {}).unwrap();
         assert_eq!((out.a, out.b), (2.into(), 42.into()));
+    }
+}
+
+/// The line of `catala_conformance.rs` that a date error points to, trimmed.
+fn date_error_line(err: Error) -> String {
+    let line = match err {
+        Error::AmbiguousDateComputation { line, .. }
+        | Error::UncomparableDurations { line, .. }
+        | Error::DurationsNotInDays { line, .. }
+        | Error::InvalidDate { line, .. } => line,
+        other => panic!("expected a date error, got {other:?}"),
+    };
+    let source: Vec<&str> = include_str!("catala_conformance.rs").lines().collect();
+    source[line as usize - 1].trim().to_string()
+}
+
+fn date(text: &str) -> rustala::Date {
+    let parts: Vec<i64> = text.split('-').map(|p| p.parse().unwrap()).collect();
+    rustala::Date::new(parts[0], parts[1] as u8, parts[2] as u8).unwrap()
+}
+
+fn days(n: i64) -> rustala::Duration {
+    rustala::Duration::new(0, 0, n)
+}
+
+/// tests/date/good/simple.catala_en
+mod date_simple {
+    use super::*;
+    rustala! {
+      /// ## Article
+      declaration scope A:
+        context output x content date
+        context output y content date
+        context output z content duration
+        output t content date
+
+      scope A:
+        definition x equals |2019-01-01|
+        definition y equals |2002-09-30|
+        definition z equals x - y
+        definition t equals Date.last_day_of_month of x
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, y: None, z: None }).unwrap();
+        assert_eq!(out.x, date("2019-01-01"));
+        assert_eq!(out.y, date("2002-09-30"));
+        assert_eq!(out.z, days(5937));
+        assert_eq!(out.z.to_string(), "[5937 days]");
+        assert_eq!(out.t, date("2019-01-31"));
+    }
+
+    /// derived: a caller's dates override the scope's.
+    #[test]
+    fn context_inputs() {
+        let out = a(&AIn { x: Some(date("2024-02-10")), y: None, z: None }).unwrap();
+        assert_eq!(out.z, days(7803));
+        assert_eq!(out.t, date("2024-02-29"));
+    }
+}
+
+/// tests/date/good/durations.catala_en
+mod date_durations {
+    use super::*;
+    rustala! {
+      /// ## Article
+      declaration scope A:
+        output x content date
+        output y content date
+        output z content boolean
+        output z2 content boolean
+        output z3 content duration
+        output m content duration
+        output m2 content duration
+        output d content decimal
+
+      scope A:
+        definition x equals |2019-01-01|
+        definition y equals |2002-09-30|
+
+        definition z equals y + (x - y) = x
+        definition z3 equals x - y
+        definition z2 equals z3 = 5937 day
+
+        definition m equals z3 * 2
+
+        definition m2 equals (2 month) * 3
+
+        definition d equals z3 / 1000 day
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!(out.x, date("2019-01-01"));
+        assert_eq!(out.y, date("2002-09-30"));
+        assert!(out.z);
+        assert!(out.z2);
+        assert_eq!(out.z3.to_string(), "[5937 days]");
+        assert_eq!(out.m.to_string(), "[11874 days]");
+        assert_eq!(out.m2.to_string(), "[6 months]");
+        assert_eq!(out.d, "5.937".parse().unwrap());
+    }
+}
+
+/// tests/date/good/lib_use_en.catala_en
+mod date_lib_use {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        output a content date
+        output b content (integer, integer, integer)
+        output c content date
+        output d content integer
+        output e content integer
+        output f content integer
+        output g content date
+
+      scope S:
+        definition a equals Date.of_year_month_day of (2023, 2, 12)
+        definition b equals Date.to_year_month_day of |2023-02-12|
+        definition c equals Date.last_day_of_month of |2023-02-12|
+        definition d equals Date.get_year of |2023-02-12|
+        definition e equals Date.get_month of |2023-02-12|
+        definition f equals Date.get_day of |2023-02-12|
+        definition g equals Date.first_day_of_month of |2023-02-12|
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn {}).unwrap();
+        assert_eq!(out.a, date("2023-02-12"));
+        assert_eq!(out.b, (2023.into(), 2.into(), 12.into()));
+        assert_eq!(out.c, date("2023-02-28"));
+        assert_eq!((out.d, out.e, out.f), (2023.into(), 2.into(), 12.into()));
+        assert_eq!(out.g, date("2023-02-01"));
+    }
+}
+
+/// tests/date/bad/lib_exn.catala_en. Catala runs it and fails with
+/// "|0031-02-2023| is not a valid date".
+mod date_lib_exn {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        output a content date
+
+      scope S:
+        definition a equals Date.of_year_month_day of (31, 2, 2023)
+    }
+
+    #[test]
+    fn catala() {
+        let err = s(&SIn {}).unwrap_err();
+        assert!(err.to_string().starts_with("|0031-02-2023| is not a valid date"), "{err}");
+        assert_eq!(date_error_line(err), "definition a equals Date.of_year_month_day of (31, 2, 2023)");
+    }
+}
+
+/// tests/date/good/rounding_option_en.catala_en (and rounding_option_fr,
+/// the same program in French). Its `assertion`s are ported as outputs.
+mod date_rounding_option {
+    use super::*;
+    rustala! {
+      declaration scope CheckAgeIsLessThan:
+        input bday content date
+        input today content date
+        input age content duration
+        output r content boolean
+        output assertion_holds content boolean
+
+      scope CheckAgeIsLessThan:
+        definition r equals bday + age <= today
+        date round up
+        definition assertion_holds equals |2018-05-31| - 1 month = |2018-05-01|
+
+      declaration scope Test:
+        output r content boolean
+
+      scope Test:
+        definition r equals (output of CheckAgeIsLessThan with
+                            { -- bday: |2000-02-29|
+                              -- today: |2018-03-01|
+                              -- age: 18 year}).r
+    }
+
+    #[test]
+    fn catala() {
+        assert!(test(&TestIn {}).unwrap().r);
+        let out = check_age_is_less_than(&CheckAgeIsLessThanIn {
+            bday: date("2000-02-29"),
+            today: date("2018-03-01"),
+            age: rustala::Duration::new(18, 0, 0),
+        })
+        .unwrap();
+        assert!(out.assertion_holds);
+    }
+
+    /// derived: rounding up, a birthday on the 29th of February comes on the
+    /// 1st of March, so the day before it the person is not yet 18.
+    #[test]
+    fn day_before() {
+        let out = check_age_is_less_than(&CheckAgeIsLessThanIn {
+            bday: date("2000-02-29"),
+            today: date("2018-02-28"),
+            age: rustala::Duration::new(18, 0, 0),
+        })
+        .unwrap();
+        assert!(!out.r);
+    }
+}
+
+/// tests/date/bad/rounding_option_en.catala_en (and rounding_option_fr).
+/// Catala runs it and fails with "ambiguous date computation with no
+/// rounding mode specified", at the `+`.
+mod date_rounding_option_missing {
+    use super::*;
+    rustala! {
+      declaration scope Test:
+        internal bday content date
+        internal today content date
+        output ambiguous content boolean
+
+      scope Test:
+        definition bday equals |2000-02-29|
+        definition today equals |2018-03-01|
+        definition ambiguous equals bday + 18 year <= today
+    }
+
+    #[test]
+    fn catala() {
+        let err = test(&TestIn {}).unwrap_err();
+        assert!(matches!(err, Error::AmbiguousDateComputation { .. }));
+        assert_eq!(date_error_line(err), "definition ambiguous equals bday + 18 year <= today");
+    }
+}
+
+/// tests/date/bad/uncomparable_duration.catala_en. Catala runs each scope
+/// and fails with "ambiguous comparison between durations in different
+/// units (e.g. months vs. days)", at the operator.
+mod date_uncomparable_duration {
+    use super::*;
+    rustala! {
+      declaration scope Lt:
+        output d content boolean
+
+      scope Lt:
+        definition d equals 1 month < 2 day
+
+      declaration scope Le:
+        output d content boolean
+
+      scope Le:
+        definition d equals 1 month <= 2 day
+
+      declaration scope Gt:
+        output d content boolean
+
+      scope Gt:
+        definition d equals 1 month > 2 day
+
+      declaration scope Ge:
+        output d content boolean
+
+      scope Ge:
+        definition d equals 1 month >= 2 day
+    }
+
+    #[test]
+    fn catala() {
+        let errors = [lt(&LtIn {}).unwrap_err(), le(&LeIn {}).unwrap_err(), gt(&GtIn {}).unwrap_err(), ge(&GeIn {}).unwrap_err()];
+        let lines: Vec<String> = errors.into_iter().map(date_error_line).collect();
+        assert_eq!(
+            lines,
+            [
+                "definition d equals 1 month < 2 day",
+                "definition d equals 1 month <= 2 day",
+                "definition d equals 1 month > 2 day",
+                "definition d equals 1 month >= 2 day",
+            ]
+        );
+    }
+}
+
+/// tests/typing/good/overload.catala_en: the `o_*` definitions. Its
+/// `assertion`s repeat them with typed operators (`+!`, `+^`, ...), which
+/// Rustala does not have.
+mod typing_overload {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        internal i1 content integer
+        internal i2 content integer
+        internal x1 content decimal
+        internal x2 content decimal
+        internal m1 content money
+        internal m2 content money
+        internal d1 content duration
+        internal d2 content duration
+        internal t1 content date
+        internal t2 content date
+        output o_i content integer
+        output o_x content decimal
+        output o_m content money
+        output o_d content duration
+        output o_t content date
+        output o_b content boolean
+
+      scope S:
+        definition i1 equals 1
+        definition i2 equals 2
+        definition x1 equals 3.0
+        definition x2 equals 4.0
+        definition m1 equals $5
+        definition m2 equals $6
+        definition d1 equals 7 day
+        definition d2 equals 8 day
+        definition t1 equals |2022-01-09|
+        definition t2 equals |2022-01-10|
+
+        definition o_i equals -i1 + i2 - i1 * i2 * (i1 + i2)
+        definition o_x equals -x1 + x2 - x1 * x2 / (x1 + x2) * (i1 / i2)
+        definition o_m equals -m1 + m2 - m1 * x2 / (x1 * m1 / m2) + m1 / x2 + m1 * i1 + m2 / i2
+        definition o_d equals -d1 + d2 - d1 * i2
+        definition o_t equals d1 + t1 + d1 + (t2 - t1)
+        definition o_b equals
+          i1 <  i2 and x1 <  x2 and m1 <  m2 and d1 <  d2 and t1 <  t2 and
+          i1 <= i2 and x1 <= x2 and m1 <= m2 and d1 <= d2 and t1 <= t2 and
+          not (
+          i1 >  i2 or  x1 >  x2 or  m1 >  m2 or  d1 >  d2 or  t1 >  t2 or
+          i1 >= i2 or  x1 >= x2 or  m1 >= m2 or  d1 >= d2 or  t1 >= t2
+          )
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn {}).unwrap();
+        assert_eq!(out.o_i, (-5).into());
+        // 0.142,857… in Catala: exactly 1/7.
+        assert_eq!(&out.o_x * &Decimal::percent(700), Decimal::percent(100));
+        assert_eq!(out.o_m, "$2.25".parse::<Money>().unwrap());
+        assert_eq!(out.o_d.to_string(), "[-13 days]");
+        assert_eq!(out.o_t, date("2022-01-24"));
+        assert!(out.o_b);
+    }
+}
+
+/// tests/name_resolution/good/keywords.catala_en: `when` and `val` are
+/// names, not keywords.
+mod keywords {
+    use super::*;
+    rustala! {
+      declaration scope Stdlib:
+        input val content integer
+        output when content date
+
+      scope Stdlib:
+        definition when equals val * 1 day + |1970-01-01|
+
+      declaration scope Test:
+        a scope Stdlib
+        output val content date
+
+      scope Test:
+        definition a.val equals 99
+        definition val equals a.when
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(test(&TestIn {}).unwrap().val, date("1970-04-10"));
+    }
+}
+
+/// tests/stdlib/date.catala_en: the assertions on functions of the `Date`
+/// module, each group ported as an output. Not ported: `all_months`,
+/// `integer_to_month`, `month_to_integer` (lists and `Date.Month`) and
+/// `day_of_week`.
+mod stdlib_date {
+    use super::*;
+    rustala! {
+      declaration scope Tunit:
+        output d1 content date
+        output d2 content date
+        output d3 content date
+        output min_max content boolean
+        output add_sub content boolean
+        output ymd content boolean
+        output month_ends content boolean
+        output year_ends content boolean
+        output old_enough content boolean
+        output young_enough content boolean
+
+      scope Tunit:
+        definition d1 equals |2000-01-01|
+        definition d2 equals |2010-06-06|
+        definition d3 equals |2020-12-31|
+
+        definition min_max equals
+          Date.min of d1, d2 = d1 and Date.min of d2, d3 = d2
+          and Date.max of d1, d2 = d2 and Date.max of d2, d3 = d3
+
+        definition add_sub equals
+          Date.add_round_down of |2026-05-31|, 1 month = |2026-06-30|
+          and Date.add_round_down of |2000-02-29|, 1 year = |2001-02-28|
+          and Date.add_round_up of |2026-05-31|, 1 month = |2026-07-01|
+          and Date.add_round_up of |2000-02-29|, 1 year = |2001-03-01|
+          and Date.sub_round_down of |2026-05-31|, 1 month = |2026-04-30|
+          and Date.sub_round_down of |2000-02-29|, 1 year = |1999-02-28|
+          and Date.sub_round_up of |2026-05-31|, 1 month = |2026-05-01|
+          and Date.sub_round_up of |2000-02-29|, 1 year = |1999-03-01|
+
+        definition ymd equals
+          Date.to_year_month_day of d1 = (2000, 01, 01)
+          and Date.get_year of d2 = 2010
+          and Date.get_month of d3 = 12
+          and Date.get_day of d2 = 6
+
+        definition month_ends equals
+          Date.first_day_of_month of d1 = |2000-01-01|
+          and Date.first_day_of_month of d2 = |2010-06-01|
+          and Date.first_day_of_month of d3 = |2020-12-01|
+          and Date.last_day_of_month of d1 = |2000-01-31|
+          and Date.last_day_of_month of d2 = |2010-06-30|
+          and Date.last_day_of_month of d3 = |2020-12-31|
+          and Date.last_day_of_month of |2000-02-01| = |2000-02-29|
+
+        definition year_ends equals
+          Date.first_day_of_year of d1 = |2000-01-01|
+          and Date.first_day_of_year of d2 = |2010-01-01|
+          and Date.first_day_of_year of d3 = |2020-01-01|
+          and Date.last_day_of_year of d1 = |2000-12-31|
+          and Date.last_day_of_year of d2 = |2010-12-31|
+          and Date.last_day_of_year of d3 = |2020-12-31|
+
+        definition old_enough equals
+          Date.is_old_enough_rounding_down of |2000-06-01|, 24 year, |2024-06-15| = true
+          and Date.is_old_enough_rounding_down of |2000-06-01|, 24 year, |2024-05-15| = false
+          and Date.is_old_enough_rounding_down of |2000-01-31|, 1 month, |2000-02-29| = true
+          and Date.is_old_enough_rounding_up of |2000-06-01|, 24 year, |2024-06-15| = true
+          and Date.is_old_enough_rounding_up of |2000-06-01|, 24 year, |2024-05-15| = false
+          and Date.is_old_enough_rounding_up of |2000-01-31|, 1 month, |2000-02-29| = false
+
+        definition young_enough equals
+          Date.is_young_enough_rounding_down of |2000-06-01|, 24 year, |2024-06-15| = false
+          and Date.is_young_enough_rounding_down of |2000-06-01|, 24 year, |2024-05-15| = true
+          and Date.is_young_enough_rounding_down of |2000-01-31|, 1 month, |2000-02-29| = false
+          and Date.is_young_enough_rounding_up of |2000-06-01|, 24 year, |2024-06-15| = false
+          and Date.is_young_enough_rounding_up of |2000-06-01|, 24 year, |2024-05-15| = true
+          and Date.is_young_enough_rounding_up of |2000-01-31|, 1 month, |2000-02-29| = true
+    }
+
+    #[test]
+    fn catala() {
+        let out = tunit(&TunitIn {}).unwrap();
+        assert!(out.min_max, "min/max");
+        assert!(out.add_sub, "add/sub");
+        assert!(out.ymd, "to_ymd/get_(year|month|day)");
+        assert!(out.month_ends, "(first|last)_day_of_month");
+        assert!(out.year_ends, "(first|last)_day_of_year");
+        assert!(out.old_enough, "is_old_enough_*");
+        assert!(out.young_enough, "is_young_enough_*");
     }
 }

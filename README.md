@@ -28,15 +28,16 @@ construct for construct.
 
 | Path | What | Status |
 |---|---|---|
-| `crates/rustala-runtime` | Default logic (exceptions, conflicts) and the `integer`, `decimal`, `money` types | Works, tested |
+| `crates/rustala-runtime` | Default logic (exceptions, conflicts), the `integer`, `decimal`, `money`, `date` and `duration` types, Catala's operators and the `Date`/`Duration` standard library functions | Works, tested |
 | `crates/rustala-macros` | The `rustala!` macro: parser, compile-time checks, code generation | Works for the subset below |
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` and `tests/money` programs, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec`, `tests/money` and `tests/date` programs, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload` and part of `tests/stdlib/date`, ported (some of them) | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
+| `crates/rustala/tests/dates.rs` | Dates and durations beyond Catala's tests | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
@@ -61,15 +62,29 @@ construct for construct.
   given inputs with `definition sub.x ...` (labels, exceptions and conditions work as for
   any variable) and read with `sub.y`; and the expression
   `output of Callee [with { -- x: e -- y: e }]`
-- Types `integer`, `decimal`, `money`, `boolean`, tuples such as `(money, integer)`,
+- Types `integer`, `decimal`, `money`, `boolean`, `date`, `duration`, tuples such as `(money, integer)`,
   declared structures and enumerations, and a scope's name for the type of its result
 - `scope` blocks, several per scope, with `label`, `exception <label>`,
   `exception` alone (an exception to the variable's only unlabelled definition),
   `definition x equals e`, `definition x under condition c consequence equals e`
-  and `rule x [under condition c consequence] [not] fulfilled`
+  and `rule x [under condition c consequence] [not] fulfilled`, and
+  `date round up` or `date round down` (once per scope)
 - Expressions: `+ - * /`, `= != < <= > >=`, `and or not`, `if then else`,
   `let x equals e in e`, field access, function calls `f of a, b`, `decimal of e`
-  (of an `integer` or `money`), structures `S { -- a: e -- b: e }`, and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`
+  (of an `integer` or `money`), structures `S { -- a: e -- b: e }`, and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`,
+  `|2019-01-31|`, `3 year`, `2 month`, `5 day`
+- Dates and durations: `date + duration`, `date - duration`, `date - date`
+  (in days), `duration + duration`, `duration - duration`, `-duration`,
+  `duration * integer`, `duration / duration` (a `decimal`), and `=`, `!=`,
+  `<`, `<=`, `>`, `>=` on both
+- Functions of Catala's standard library: `Date.of_year_month_day`,
+  `Date.to_year_month_day`, `Date.get_year`, `Date.get_month`, `Date.get_day`,
+  `Date.first_day_of_month`, `Date.last_day_of_month`,
+  `Date.first_day_of_year`, `Date.last_day_of_year`, `Date.min`, `Date.max`,
+  `Date.add_round_down`, `Date.add_round_up`, `Date.sub_round_down`,
+  `Date.sub_round_up`, `Date.is_old_enough_rounding_down` (and `_up`),
+  `Date.is_young_enough_rounding_down` (and `_up`), `Duration.positive`
+- `money * integer`, `money / integer` and `money / decimal` (rounded to the cent)
 - Enumerations: constructors `Case`, `Enum.Case`, `Case content e`;
   `match e with pattern -- Case content x : ... -- A or B : ... -- anything : ...`;
   `e with pattern Case content x and <condition on x>`, also with `(A or B)`;
@@ -118,6 +133,22 @@ These follow Catala and are checked against Catala's own tests
   own for the arguments where one of them applies, and only those. A function
   passed with `output of S with { -- f: g }` applies to every argument.
 - A `condition` can also be defined with `definition c equals e`.
+- A date is a day of the Gregorian calendar; a duration keeps its years,
+  months and days apart (`1 month` is not `30 day`). `date + duration` adds
+  years and months first, then days. If the years and months land on a day
+  the month lacks (`|2024-01-31| + 1 month`), `date round down` gives the
+  month's last day, `date round up` the next month's first day, and with
+  neither the result is `Error::AmbiguousDateComputation`. The rounding mode is
+  the scope's, set in any of its blocks, and covers its functions; top-level
+  definitions have none.
+- Durations compare when both are in days, or both in years and months (a
+  year is 12 months). `1 month < 30 day` and `1 month = 30 day` are
+  `Error::UncomparableDurations`; `1 year = 12 month` is true. Dividing
+  durations with months or years is `Error::DurationsNotInDays`.
+  `Date.of_year_month_day` of a day that does not exist is `Error::InvalidDate`.
+- `=` on structures, enumerations and tuples compares their contents with
+  these rules. `<` and the other orderings work on numbers, money, dates,
+  durations and tuples of them.
 
 Rule for compile-time checks: Rustala may reject at compile time a program that
 Catala would always reject when run, but must accept every program Catala runs
@@ -128,7 +159,9 @@ Checked at compile time: unknown scopes, variables and labels; a definition of
 an input; an exception to itself, to an unknown label, or `exception` with zero
 or several unlabelled definitions; cycles between exceptions and between
 variables; an output, or an internal variable that is read, with no definition;
-money with more than 2 decimal places; `==`. For scope calls (each tested
+money with more than 2 decimal places; `==`; a date literal that is not a
+calendar day; a decimal number of days, months or years; two rounding modes
+in one scope; and an unknown `Date.` or `Duration.` function. For scope calls (each tested
 in `compile_fail/catala_scope_*.rs` and `catala_io_*.rs`): unknown,
 duplicate, missing or non-input arguments to `output of`; a sub-scope input
 with no definition, or a definition of a sub-scope variable that is not an
@@ -149,15 +182,15 @@ matched twice; a missing case without `anything`; `anything` that is not the
 last case or is the only one; a pattern binding the wrong number of
 variables, the same variable twice, or different variables (or types) in the
 alternatives of an or-pattern. Rust's type checker catches type errors
-(`integer * decimal`), and the error points at the operator, but the message
-names Rust types such as `BigInt`.
+(`integer * decimal`, `date < duration`), and the error points at the
+operator, but the message names Rust types such as `BigInt`.
 
 Not supported yet: `assertion`, lists, `optional` (`Present`/`Absent`),
-dates and durations, top-level definitions (`declaration f content ...
-depends on ... equals ...` outside a scope), `integer of` and the other
-conversions besides `decimal of`, and attributes such as
-`#[error.message = "..."]` on `impossible`. Comparing two functions with `=`
-compiles (true only when they are the same value), though Catala rejects it.
+`integer of` and the other conversions besides `decimal of`, attributes such
+as `#[error.message = "..."]` on `impossible`, the standard library's
+`Date.Month` and `Date.Day_of_week` enumerations and the functions that use
+them or lists (`Date.day_of_week`, `Duration.sum`), its other modules
+(`MonthYear`, `Period`, ...), and `<` on structures and enumerations.
 
 ## Differences from Catala syntax
 
@@ -178,8 +211,6 @@ already misread the same way.
 
 - Can one scope be split across several `rustala!` blocks or files? Today a scope's blocks must all be in one `rustala!` call.
 - `integer` is `BigInt` directly, so type errors mention `BigInt`. A newtype would read better.
-- Money rounding: implemented as round to the cent, halves away from zero. Check against the Catala reference.
-- Dates and durations: not implemented. Catala's month arithmetic has explicit rounding modes.
 - Generated Rustala is meant to be read-only (regenerate, don't edit); CI should check that regenerating gives the same output.
 
 ## Build

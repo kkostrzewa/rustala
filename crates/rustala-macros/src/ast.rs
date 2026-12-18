@@ -45,6 +45,8 @@ pub enum Type {
     Decimal,
     Money,
     Boolean,
+    Date,
+    Duration,
     Named(Ident),
     Tuple(Vec<Type>),
     /// `content R depends on x content A, y content B`: the parameters with
@@ -68,7 +70,9 @@ impl PartialEq for Type {
             (Type::Integer, Type::Integer)
             | (Type::Decimal, Type::Decimal)
             | (Type::Money, Type::Money)
-            | (Type::Boolean, Type::Boolean) => true,
+            | (Type::Boolean, Type::Boolean)
+            | (Type::Date, Type::Date)
+            | (Type::Duration, Type::Duration) => true,
             (Type::Named(a), Type::Named(b)) => a == b,
             (Type::Tuple(a), Type::Tuple(b)) => a == b,
             (Type::Function(a, r), Type::Function(b, s)) => {
@@ -86,6 +90,8 @@ impl std::fmt::Display for Type {
             Type::Decimal => write!(f, "decimal"),
             Type::Money => write!(f, "money"),
             Type::Boolean => write!(f, "boolean"),
+            Type::Date => write!(f, "date"),
+            Type::Duration => write!(f, "duration"),
             Type::Named(name) => write!(f, "{name}"),
             Type::Tuple(types) if types.is_empty() => write!(f, "unit"),
             Type::Tuple(types) => {
@@ -159,6 +165,15 @@ pub struct ScopeBlock {
     pub docs: Vec<String>,
     pub name: Ident,
     pub definitions: Vec<Def>,
+    /// `date round up` or `date round down`, with the span of `date`.
+    pub rounding: Vec<(Rounding, Span)>,
+}
+
+/// How `date + duration` rounds in a scope: `date round up` or `date round down`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Rounding {
+    Up,
+    Down,
 }
 
 /// `[label l] [exception [l]] definition x [under condition c consequence] equals e`,
@@ -219,6 +234,13 @@ pub enum Expr {
     /// The amount in cents, as decimal digits.
     Money(String, Span),
     Bool(bool, Span),
+    /// `|2019-01-31|`: year, month and day, already checked.
+    Date(i64, u8, u8, Span),
+    /// `3 year`, `3 month` or `3 day`: years, months and days as digits.
+    Duration([String; 3], Span),
+    /// `Date.get_year`: a function of Catala's standard library, which must
+    /// be called. The module and the function's name.
+    Builtin(Ident, Ident),
     Var(Ident),
     Field(Box<Expr>, Ident),
     Neg(Box<Expr>, Span),
@@ -307,6 +329,9 @@ impl Expr {
             | Expr::Percent(..)
             | Expr::Money(..)
             | Expr::Bool(..)
+            | Expr::Date(..)
+            | Expr::Duration(..)
+            | Expr::Builtin(..)
             | Expr::Impossible(..)
             | Expr::Var(_) => vec![],
             Expr::Field(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) => vec![b],
@@ -330,6 +355,9 @@ impl Expr {
             | Expr::Percent(..)
             | Expr::Money(..)
             | Expr::Bool(..)
+            | Expr::Date(..)
+            | Expr::Duration(..)
+            | Expr::Builtin(..)
             | Expr::Impossible(..) => {}
             Expr::Var(name) => {
                 if !bound.contains(&name) {

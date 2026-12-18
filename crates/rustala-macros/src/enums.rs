@@ -19,6 +19,8 @@ pub struct Types<'a> {
     pub constructors: HashMap<String, Vec<&'a EnumDecl>>,
     /// The types of the top-level definitions.
     pub globals: HashMap<String, Type>,
+    /// The types of each scope's outputs: a scope's name is also the type of its result.
+    pub scope_outputs: HashMap<String, Vec<Type>>,
 }
 
 fn duplicate(span: Span, message: String, first: Span) -> Error {
@@ -33,7 +35,7 @@ fn two_places(span: Span, message: String, other: Span, other_note: &str) -> Err
 
 impl<'a> Types<'a> {
     pub fn new(structs: &[&'a StructDecl], enums: &[&'a EnumDecl]) -> Result<Self> {
-        let mut types = Types { structs: HashMap::new(), enums: HashMap::new(), constructors: HashMap::new(), globals: HashMap::new() };
+        let mut types = Types { structs: HashMap::new(), enums: HashMap::new(), constructors: HashMap::new(), globals: HashMap::new(), scope_outputs: HashMap::new() };
         let mut seen: HashMap<String, Span> = HashMap::new();
         let names = structs.iter().map(|s| &s.name).chain(enums.iter().map(|e| &e.name));
         for name in names {
@@ -118,6 +120,8 @@ impl<'a> Types<'a> {
             Expr::Decimal(..) | Expr::Percent(..) => Some(Type::Decimal),
             Expr::Money(..) => Some(Type::Money),
             Expr::Bool(..) => Some(Type::Boolean),
+            Expr::Date(..) => Some(Type::Date),
+            Expr::Duration(..) => Some(Type::Duration),
             Expr::Var(name) => match locals.iter().rev().find(|l| l.name == *name) {
                 Some(local) => local.ty.clone(),
                 None => match vars.get(&name.to_string()) {
@@ -137,6 +141,10 @@ impl<'a> Types<'a> {
                 _ => None,
             },
             Expr::Constructor(c, _) => self.resolve(c).ok().map(|(decl, _)| Type::Named(decl.name.clone())),
+            Expr::Call(f, ..) if matches!(f.as_ref(), Expr::Builtin(..)) => {
+                let Expr::Builtin(module, name) = f.as_ref() else { unreachable!() };
+                crate::builtins::signature(&module.to_string(), &name.to_string()).map(|(_, result)| result)
+            }
             Expr::Call(f, ..) => match self.static_type(f, vars, locals)? {
                 Type::Function(_, result) => Some(*result),
                 _ => None,

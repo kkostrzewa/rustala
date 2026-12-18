@@ -1,0 +1,5 @@
+error: `Date.last_day_of_month` is a function: call it with `Date.last_day_of_month of ...`
+ --> tests/compile_fail/builtin_not_called.rs:6:30
+  |
+6 |     definition d equals Date.last_day_of_month
+  |                              ^^^^^^^^^^^^^^^^^
