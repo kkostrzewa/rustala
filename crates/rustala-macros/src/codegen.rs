@@ -260,6 +260,17 @@ pub fn generate(mut program: Program) -> Result<TokenStream> {
             }
         }
     }
+    if program.external {
+        // Written by hand in Rust: `pub fn x() -> Result<T, Error>`, or
+        // `pub fn f(a: A, b: B) -> Result<R, Error>`.
+        if let Some(t) = topdefs.iter().find(|t| !t.signature) {
+            return Err(Error::new(t.name.span(), "an external module only declares signatures: write the definition in Rust"));
+        }
+        if let Some(d) = decls.first() {
+            return Err(Error::new(d.name.span(), "an external module cannot declare scopes"));
+        }
+        topdefs.clear();
+    }
     if let Some(t) = topdefs.iter().find(|t| t.signature) {
         return Err(Error::new(t.name.span(), format!("`{}` is declared without `equals` but never defined", t.name)));
     }

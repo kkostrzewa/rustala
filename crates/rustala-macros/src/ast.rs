@@ -7,6 +7,9 @@ pub struct Program {
     pub items: Vec<Item>,
     /// `> Module Name`: the program is a module that others can use.
     pub module: Option<Ident>,
+    /// `> Module Name external`: the module only declares; its top-level
+    /// definitions are Rust functions written by hand next to the block.
+    pub external: bool,
     /// `> Using Name [as Alias]`: the real module name and the alias.
     pub usings: Vec<(Ident, Ident)>,
     /// Declarations of the modules this one uses, directly or not, with
