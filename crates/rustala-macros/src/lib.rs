@@ -22,6 +22,7 @@ mod ast;
 mod builtins;
 mod codegen;
 mod enums;
+mod infer;
 mod modules;
 mod parse;
 mod states;

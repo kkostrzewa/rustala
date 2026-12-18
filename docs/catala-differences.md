@@ -23,8 +23,8 @@ happens.
 
 | Program | Why Rustala rejects it | Where |
 |---|---|---|
-| A value whose type nothing determines, such as an unused `Absent`, or `[]` passed to a polymorphic sort key | Rust must choose a concrete type for every value, and Catala doesn't need to | [#13](https://github.com/kkostrzewa/rustala/pull/13) *(open)*: `array/good/sort2` `o4` and `o5` are adapted |
-| A polymorphic call whose result has a type variable nothing determines, in a part of the result that is read (`number of (f of x).1`) | Same reason. Variables that only *unread* parts mention are set to `()` | [#17](https://github.com/kkostrzewa/rustala/pull/17), [#24](https://github.com/kkostrzewa/rustala/pull/24) *(open)*: `compile_fail/poly_undetermined_read.rs` |
+| A value whose type nothing determines, such as an unused `Absent`, or `[]` passed to a polymorphic sort key | Rust must choose a concrete type for every value, and Catala doesn't need to | [#13](https://github.com/kkostrzewa/rustala/pull/13) *(open)*: `array/good/sort2` `o4` and `o5` are adapted. Experimental [inference pass](https://github.com/kkostrzewa/rustala/pulls) runs both verbatim (`tests/inference.rs`) |
+| A polymorphic call whose result has a type variable nothing determines, in a part of the result that is read (`number of (f of x).1`) | Same reason. Variables that only *unread* parts mention are set to `()` | [#17](https://github.com/kkostrzewa/rustala/pull/17), [#24](https://github.com/kkostrzewa/rustala/pull/24) *(open)*: `compile_fail/poly_undetermined_read.rs`. Experimental inference pass accepts it |
 | `=` on an enumeration that has a function in another case (`A = A`) | Rustala generates `=` only for types that contain no function anywhere | [#21](https://github.com/kkostrzewa/rustala/pull/21) *(open)*: `introspection/bad/functions` scope S3a is left out |
 | A scope `Assert` together with a top-level definition `assert` | Both become the Rust function `assert` | `name_resolution/good/conflicts`, noted in [#25](https://github.com/kkostrzewa/rustala/pull/25) |
 

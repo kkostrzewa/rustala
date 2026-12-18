@@ -209,8 +209,10 @@ parts of the result never read mention (and no parameter) is fixed to `()`,
 so `many_vars of 0` in Catala's `tests/typing/good/polymorphism` works. A
 type variable that nothing fixes in a part that is read, such as
 `number of (f of x).1` where `f` returns a `list of anything of type a`, is
-still rejected with "type annotations needed", though Catala accepts it (see
-below).
+fixed to `()` by an experimental inference pass (`infer.rs`): a small
+Hindley-Milner unification over the program that fixes a type variable, of a
+polymorphic call, `[]` or `Absent`, only when nothing in the program
+constrains it and it never reaches a construct the pass does not model.
 It generates `struct ScopeIn`, `struct ScopeOut`, `type Scope = ScopeOut` (Catala's
 name for a scope's result) and `fn scope(&ScopeIn) -> Result<ScopeOut, Error>`.
 Scope calls call that function as `self::scope`, so a program that uses them
