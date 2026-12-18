@@ -132,6 +132,16 @@ pub fn mangle_import(module: &Ident, items: Vec<Item>) -> Vec<Item> {
     out
 }
 
+/// The types of the `#[json = "..."] T` literals in an expression.
+fn map_json_types(e: &mut Expr, f: &dyn Fn(&mut Ident)) {
+    if let Expr::Json(_, ty, _) = e {
+        map_named(ty, f);
+    }
+    for child in e.children_mut() {
+        map_json_types(child, f);
+    }
+}
+
 fn map_named(ty: &mut Type, f: &dyn Fn(&mut Ident)) {
     match ty {
         Type::Integer | Type::Decimal | Type::Money | Type::Boolean | Type::Date | Type::Duration | Type::Var(_) | Type::Location(_) => {}
@@ -348,8 +358,19 @@ pub fn resolve_unqualified(items: &mut [Item], imports: &[Import]) -> syn::Resul
             Item::Structure(s) => s.fields.iter_mut().for_each(|(_, t)| map_named(t, &rename)),
             Item::Enumeration(e) => e.cases.iter_mut().flat_map(|(_, t)| t.as_mut()).for_each(|t| map_named(t, &rename)),
             Item::ScopeDecl(d) => d.vars.iter_mut().for_each(|v| map_named(&mut v.ty, &rename)),
-            Item::TopDef(t) => map_named(&mut t.ty, &rename),
-            Item::ScopeBlock(_) => {}
+            Item::TopDef(t) => {
+                map_named(&mut t.ty, &rename);
+                map_json_types(&mut t.body, &rename);
+            }
+            Item::ScopeBlock(b) => {
+                for d in &mut b.definitions {
+                    if let Some(c) = &mut d.condition {
+                        map_json_types(c, &rename);
+                    }
+                    map_json_types(&mut d.consequence, &rename);
+                }
+                b.assertions.iter_mut().for_each(|a| map_json_types(&mut a.check, &rename));
+            }
         }
     }
     match error.into_inner() {
