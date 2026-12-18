@@ -71,10 +71,10 @@ mod json_bad_simple {
         assert_eq!(input_error(run(s, r#"{"x":1,"y":true,"s":{}}"#)), "At /s, missing object field x");
         // Catala: Missing object field z
         assert_eq!(input_error(run(s, r#"{"x":1,"y":true,"s":{"x":1}}"#)), "Missing object field z");
-        // Catala: At /x, no case matched: Unexpected string instead of number
+        // Catala: At /x, no case matched: (two lines)
         assert_eq!(
             input_error(run(s, r#"{"x":"bla","y":true,"z":300,"s":{"x":1}}"#)),
-            r#"At /x, expected an integer, found "bla""#
+            "At /x, no case matched:\n  Unexpected string instead of number\n  Unexpected string instead of numeric string"
         );
     }
 }
@@ -605,4 +605,84 @@ fn text_dict_use() {
     // derived (Catala records no output): keys "3" and "1" are stored, "7" is not.
     let out = text_dict_use::s(&text_dict_use::SIn {}).unwrap();
     assert_eq!(out.o, (Some(Mod_def::Maybe), None, Some(Mod_def::Yes)));
+}
+
+/// tests/json/good/alltypes_fr.catala_fr, through `rustala_fr!`, with `€`
+/// written `EUR`, `champ_d_application` for `champ d'application` (Rust
+/// tokens), and `Période.Période` for the bare `Période`, which
+/// `rustala_fr!` does not resolve. Catala writes JSON with the program's own spelling of the
+/// standard library's names (`"Présent"`, `"début"`, `"fin"`); Rustala
+/// writes them in English (`"Present"`, `"begin"`, `"end"`), as it does for
+/// an English program.
+mod json_alltypes_fr {
+    use super::*;
+    use rustala::rustala_fr;
+    rustala_fr! {
+      déclaration énumération Tenûm:
+        -- Ĉ contenu booléen
+        -- Ĉ2 contenu entier
+
+      déclaration structure Tstrûc:
+        donnée f_ê contenu liste de Tenûm
+        donnée f_1 contenu (date, durée, durée, durée)
+        donnée f_ôô contenu (optionnel de Période.Période, optionnel de Période.Période)
+        donnée f_ûû contenu liste de (décimal, argent)
+
+      déclaration champ_d_application Ŝ:
+        résultat ô contenu Tstrûc
+
+      champ_d_application Ŝ:
+        définition ô égal à
+          Tstrûc {
+            -- f_ê : [Ĉ contenu vrai; Ĉ contenu faux; Ĉ2 contenu -1000000]
+            -- f_1 : (|0000-01-01|, 0 jour, 1 an, 2 an + 1 mois + 2 jour)
+            -- f_ôô : (Absent, Présent contenu Période.Période { -- début: |2001-01-01| -- fin: |2001-07-01| })
+            -- f_ûû : [(0,0, 0 EUR); (-1000,0, -1000 EUR); (1000,000001, 1000,01 EUR); (-0,0000001, -0 EUR); (-9,99, -9,99 EUR); (-10,01, -10,01 EUR)]
+      }
+    }
+
+    #[test]
+    fn catala() {
+        // Catala's output, with "Present", "begin" and "end" for "Présent", "début" and "fin".
+        let expected = r#"{"ô":{"f_ê":[{"Ĉ":true},{"Ĉ":false},{"Ĉ2":"-1000000"}],"f_1":["0000-01-01",{"years":0,"months":0,"days":0},{"years":1,"months":0,"days":0},{"years":2,"months":1,"days":2}],"f_ôô":["Absent",{"Present":{"begin":"2001-01-01","end":"2001-07-01"}}],"f_ûû":[["0","0.00"],["-1000","-1000.00"],["1000000001/1000000","1000.01"],["-1/10000000","0.00"],["-999/100","-9.99"],["-1001/100","-10.01"]]}}"#;
+        assert_eq!(run(ŝ, "{}").unwrap(), expected);
+    }
+}
+
+/// tests/json/good/locations.catala_en: the position written as JSON.
+mod json_locations {
+    use super::*;
+    rustala! {
+      declaration f
+        content code_location
+        depends on
+          #[implicit_position_argument]
+          pos content code_location,
+          x content integer
+        equals
+          pos
+
+      declaration scope S:
+        output r content code_location
+
+      scope S:
+        definition r equals f of 3
+    }
+
+    #[test]
+    fn catala() {
+        // Catala: {"r":{"file":"tests/json/good/locations.catala_en","start":{"line":15,"character":23},"end":{"line":15,"character":24}}}
+        // here with this file's name and the position of `f` in it.
+        let source = include_str!("catala_json.rs");
+        let needle = "definition r equals f of 3";
+        let (index, text) = source.lines().enumerate().find(|(_, l)| l.trim_end().ends_with(needle)).unwrap();
+        let line = index + 1;
+        let column = text.find("f of 3").unwrap() + 1;
+        let expected = format!(
+            r#"{{"r":{{"file":"{}","start":{{"line":{line},"character":{column}}},"end":{{"line":{line},"character":{}}}}}}}"#,
+            file!(),
+            column + 1
+        );
+        assert_eq!(run(s, "{}").unwrap(), expected);
+    }
 }

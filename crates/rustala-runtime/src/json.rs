@@ -249,6 +249,10 @@ impl FromJson for Integer {
     fn from_json(value: &Value) -> Result<Self, JsonError> {
         match rational(value) {
             Some(r) if r.is_integer() => Ok(r.to_integer()),
+            // Catala's wording, from its schema (a number or a numeric string).
+            None if value.is_string() => Err(JsonError::new(
+                "no case matched:\n  Unexpected string instead of number\n  Unexpected string instead of numeric string",
+            )),
             _ => Err(expected("an integer", value)),
         }
     }
