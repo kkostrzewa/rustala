@@ -4157,8 +4157,7 @@ mod array_sort2 {
     }
 }
 
-/// tests/typing/good/option.catala_en, with `option_join` and `option_dft`
-/// declared for booleans rather than `anything of type t`.
+/// tests/typing/good/option.catala_en
 mod typing_option {
     use super::*;
     rustala! {
@@ -4171,16 +4170,16 @@ mod typing_option {
       declaration scope S2:
         output o content optional of list of optional of boolean
 
-      declaration option_join content optional of boolean
-        depends on left_opt content optional of boolean,
-                   right_opt content optional of boolean
+      declaration option_join content optional of anything of type t
+        depends on left_opt content optional of anything of type t,
+                   right_opt content optional of anything of type t
         equals match left_opt with pattern
           -- Present content x : Present content x
           -- Absent : right_opt
 
-      declaration option_dft content boolean
-        depends on opt content optional of boolean,
-                   default content boolean
+      declaration option_dft content anything of type t
+        depends on opt content optional of anything of type t,
+                   default content anything of type t
         equals
         match opt with pattern
         -- Present content x : x

@@ -140,7 +140,7 @@ parameters, then the result (a bare `anything` is named `anything_<n>`).
 Rust must determine every type parameter at each use: a call such as
 `many_vars of 0` in Catala's `tests/typing/good/polymorphism`, whose result
 mentions type variables that nothing ever fixes, is rejected with "type
-annotations needed", though Catala accepts it.
+annotations needed", though Catala accepts it (see below).
 It generates `struct ScopeIn`, `struct ScopeOut`, `type Scope = ScopeOut` (Catala's
 name for a scope's result) and `fn scope(&ScopeIn) -> Result<ScopeOut, Error>`.
 Scope calls call that function as `self::scope`, so a program that uses them
@@ -251,10 +251,11 @@ operator, but the message names Rust types such as `BigInt`.
 Not supported yet: Catala's `--no-fail-on-assert` mode, the standard library's
 `Date.Month` and `Date.Day_of_week` enumerations and the functions that use
 them (`Date.day_of_week`), its other modules (`MonthYear`, `Period`, ...)
-and other functions of `Integer`, `Decimal` and `Money`, polymorphic
-functions (`anything of type t`), and `<` on structures and enumerations.
+and other functions of `Integer`, `Decimal` and `Money`, and `<` on
+structures and enumerations.
 A value whose type Catala leaves open, such as `Absent` or `[]` that nothing
-else constrains, is rejected because Rust must pick a type for it.
+else constrains, or a polymorphic definition's type variable that nothing
+fixes at a call, is rejected because Rust must pick a type for it.
 
 ## Differences from Catala syntax
 

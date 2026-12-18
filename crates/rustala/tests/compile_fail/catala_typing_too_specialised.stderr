@@ -22,26 +22,26 @@ help: consider restricting type parameter `t` with trait `Compare`
    |   ++++++++++++++++++++++++++++++++++++++
 
 error[E0308]: mismatched types
-  --> tests/compile_fail/catala_typing_too_specialised.rs:10:22
+  --> tests/compile_fail/catala_typing_too_specialised.rs:4:1
    |
  4 | / rustala::rustala! {
  5 | |   declaration minmax content (anything of type t, anything of type t)
  6 | |     depends on lst content list of anything of type t
-   | |                                                     - expected this type parameter
  7 | |     equals
 ...  |
 10 | |     with (if element <= min or min = -1 then element else min, if element >= max then element else max)
-   | |                      ^ expected `&t`, found `&BigInt`
 11 | | }
-   | |_- arguments to this function are incorrect
+   | | ^
+   | | |
+   | | expected `&t`, found `&BigInt`
+   | |_arguments to this function are incorrect
+   |   this return type influences the call expression's return type
    |
    = note: expected reference `&t`
               found reference `&num_bigint::bigint::BigInt`
-note: function defined here
-  --> $WORKSPACE/crates/rustala-runtime/src/ops.rs
-   |
-   | pub fn le<T: Compare>(a: &T, b: &T, site: Site) -> Result<bool, Error> {
-   |        ^^
+note: method defined here
+  --> $RUST/core/src/clone.rs
+   = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
   --> tests/compile_fail/catala_typing_too_specialised.rs:4:1
@@ -58,28 +58,6 @@ error[E0308]: mismatched types
    = note:      expected struct `num_bigint::bigint::BigInt`
            found type parameter `t`
    = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)
-
-error[E0308]: mismatched types
-  --> tests/compile_fail/catala_typing_too_specialised.rs:10:75
-   |
- 4 | / rustala::rustala! {
- 5 | |   declaration minmax content (anything of type t, anything of type t)
- 6 | |     depends on lst content list of anything of type t
-   | |                                                     - expected this type parameter
- 7 | |     equals
-...  |
-10 | |     with (if element <= min or min = -1 then element else min, if element >= max then element else max)
-   | |                                                                           ^ expected `&t`, found `&BigInt`
-11 | | }
-   | |_- arguments to this function are incorrect
-   |
-   = note: expected reference `&t`
-              found reference `&num_bigint::bigint::BigInt`
-note: function defined here
-  --> $WORKSPACE/crates/rustala-runtime/src/ops.rs
-   |
-   | pub fn ge<T: Compare>(a: &T, b: &T, site: Site) -> Result<bool, Error> {
-   |        ^^
 
 error[E0308]: mismatched types
  --> tests/compile_fail/catala_typing_too_specialised.rs:8:5

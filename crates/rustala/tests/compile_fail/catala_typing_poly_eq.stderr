@@ -1,13 +1,13 @@
 error[E0277]: Catala cannot compare values of type `t` with `=`
-  --> tests/compile_fail/catala_typing_poly_eq.rs:5:1
+  --> tests/compile_fail/catala_typing_poly_eq.rs:4:1
    |
- 5 | / rustala::rustala! {
- 6 | |   declaration find_in_list
- 7 | |     content list of anything of type t
- 8 | |     depends on
+ 4 | / rustala::rustala! {
+ 5 | |   declaration find_in_list
+ 6 | |     content optional of anything of type t
+ 7 | |     depends on
 ...  |
-16 | |           else found
-17 | | }
+15 | |           else found
+16 | | }
    | |_^ no `=` for this type
    |
 note: required by a bound in `rustala::rustala_runtime::ops::eq`
@@ -18,5 +18,5 @@ note: required by a bound in `rustala::rustala_runtime::ops::eq`
    = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)
 help: consider restricting type parameter `t` with trait `Equal`
    |
-17 | } rustala::rustala_runtime::ops::Equal
+16 | } rustala::rustala_runtime::ops::Equal
    |   ++++++++++++++++++++++++++++++++++++
