@@ -1,8 +1,8 @@
 // Ported from Catala tests/introspection/bad/functions.catala_en (Apache-2.0).
 // Catala: During evaluation: attempting to compare values with uncomparable types
-// (for S1, S2 and S3b). Catala's scope S3a, `A = A` on an enumeration with a
-// function in another case, runs and gives true; Rustala rejects it (the
-// enumeration has no `=`), so it is left out here.
+// (for S1 and S2). Comparing functions directly always fails, so Rustala
+// rejects it at compile time. Scopes S3a and S3b, which compare enumerations
+// holding a function, are run in tests/catala_basics.rs.
 rustala::rustala! {
   declaration scope S1:
     internal f content integer depends on x content money
@@ -22,18 +22,5 @@ rustala::rustala! {
 
   scope S2:
     definition o equals foo < foo
-
-  declaration structure St:
-    data f content money depends on x content money
-
-  declaration enumeration E:
-    -- A
-    -- F content St
-
-  declaration scope S3b:
-    output o content boolean
-
-  scope S3b:
-    definition o equals F content St { -- f: foo } >= F content St { -- f: foo }
 }
 fn main() {}

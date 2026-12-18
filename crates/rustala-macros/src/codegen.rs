@@ -689,8 +689,11 @@ fn structure(s: &StructDecl) -> TokenStream {
     }
 }
 
-/// Whether Catala's `=` applies to values of this type: anything but
-/// functions, and structures, enumerations and tuples that hold none.
+/// Whether Rust's `Equal` and `Compare` apply to values of this type:
+/// anything but functions, and tuples, lists and optionals that hold one.
+/// Structures and enumerations always implement them; comparing their
+/// functions fails at run time, as in Catala, so that `A = A` works on an
+/// enumeration with a function in another case.
 fn comparable(ty: &Type, types: &Types, seen: &mut Vec<String>) -> bool {
     match ty {
         Type::Function(..) => false,
@@ -698,36 +701,42 @@ fn comparable(ty: &Type, types: &Types, seen: &mut Vec<String>) -> bool {
         Type::List(t) | Type::Optional(t) => comparable(t, types, seen),
         Type::Named(name) => {
             let key = name.to_string();
-            if seen.contains(&key) {
+            if seen.contains(&key) || types.structs.contains_key(&key) || types.enums.contains_key(&key) {
                 return true;
             }
             seen.push(key.clone());
-            if let Some(s) = types.structs.get(&key) {
-                s.fields.iter().all(|(_, t)| comparable(t, types, seen))
-            } else if let Some(e) = types.enums.get(&key) {
-                e.cases.iter().all(|(_, t)| t.as_ref().is_none_or(|t| comparable(t, types, seen)))
-            } else {
-                types.scope_outputs.get(&key).is_some_and(|outputs| outputs.iter().all(|t| comparable(t, types, seen)))
-            }
+            types.scope_outputs.get(&key).is_some_and(|outputs| outputs.iter().all(|t| comparable(t, types, seen)))
         }
         _ => true,
     }
 }
 
+/// `return Err(UncomparableValues)`: Catala's run-time error on reaching a
+/// function while comparing.
+fn uncomparable() -> TokenStream {
+    let rt = rt();
+    quote!(return ::core::result::Result::Err(#rt::Error::UncomparableValues { file: site.file, line: site.line }))
+}
+
 /// Catala's `=` on a structure: field by field.
 fn struct_equal(s: &StructDecl, types: &Types) -> TokenStream {
-    if !comparable(&Type::Named(s.name.clone()), types, &mut Vec::new()) {
-        return TokenStream::new();
-    }
     let rt = rt();
     let name = &s.name;
-    let fields = s.fields.iter().map(|(f, _)| f);
+    let checks = s.fields.iter().map(|(f, t)| {
+        if comparable(t, types, &mut Vec::new()) {
+            quote!(if !#rt::ops::Equal::equal(&self.#f, &other.#f, site)? {
+                return ::core::result::Result::Ok(false);
+            })
+        } else {
+            let fail = uncomparable();
+            quote!(#fail;)
+        }
+    });
     quote! {
         impl #rt::ops::Equal for #name {
+            #[allow(unreachable_code)]
             fn equal(&self, other: &Self, site: #rt::ops::Site) -> ::core::result::Result<bool, #rt::Error> {
-                #(if !#rt::ops::Equal::equal(&self.#fields, &other.#fields, site)? {
-                    return ::core::result::Result::Ok(false);
-                })*
+                #(#checks)*
                 ::core::result::Result::Ok(true)
             }
         }
@@ -736,12 +745,13 @@ fn struct_equal(s: &StructDecl, types: &Types) -> TokenStream {
 
 /// Catala's `=` on an enumeration: the same case, with equal contents.
 fn enum_equal(e: &EnumDecl, types: &Types) -> TokenStream {
-    if !comparable(&Type::Named(e.name.clone()), types, &mut Vec::new()) {
-        return TokenStream::new();
-    }
     let rt = rt();
     let name = &e.name;
     let arms = e.cases.iter().map(|(case, content)| match content {
+        Some(t) if !comparable(t, types, &mut Vec::new()) => {
+            let fail = uncomparable();
+            quote!((#name::#case(_), #name::#case(_)) => #fail)
+        }
         Some(_) => quote!((#name::#case(a), #name::#case(b)) => #rt::ops::Equal::equal(a, b, site)),
         None => quote!((#name::#case, #name::#case) => ::core::result::Result::Ok(true)),
     });
@@ -760,19 +770,24 @@ fn enum_equal(e: &EnumDecl, types: &Types) -> TokenStream {
 
 /// Catala's `<` on a structure: field by field, in declaration order.
 fn struct_compare(s: &StructDecl, types: &Types) -> TokenStream {
-    if !comparable(&Type::Named(s.name.clone()), types, &mut Vec::new()) {
-        return TokenStream::new();
-    }
     let rt = rt();
     let name = &s.name;
-    let fields = s.fields.iter().map(|(f, _)| f);
+    let checks = s.fields.iter().map(|(f, t)| {
+        if comparable(t, types, &mut Vec::new()) {
+            quote!(match #rt::ops::Compare::compare(&self.#f, &other.#f, site)? {
+                ::core::cmp::Ordering::Equal => {}
+                different => return ::core::result::Result::Ok(different),
+            })
+        } else {
+            let fail = uncomparable();
+            quote!(#fail;)
+        }
+    });
     quote! {
         impl #rt::ops::Compare for #name {
+            #[allow(unreachable_code)]
             fn compare(&self, other: &Self, site: #rt::ops::Site) -> ::core::result::Result<::core::cmp::Ordering, #rt::Error> {
-                #(match #rt::ops::Compare::compare(&self.#fields, &other.#fields, site)? {
-                    ::core::cmp::Ordering::Equal => {}
-                    different => return ::core::result::Result::Ok(different),
-                })*
+                #(#checks)*
                 ::core::result::Result::Ok(::core::cmp::Ordering::Equal)
             }
         }
@@ -782,9 +797,6 @@ fn struct_compare(s: &StructDecl, types: &Types) -> TokenStream {
 /// Catala's `<` on an enumeration: by case, in declaration order, then by
 /// content.
 fn enum_compare(e: &EnumDecl, types: &Types) -> TokenStream {
-    if !comparable(&Type::Named(e.name.clone()), types, &mut Vec::new()) {
-        return TokenStream::new();
-    }
     let rt = rt();
     let name = &e.name;
     let indices = e.cases.iter().enumerate().map(|(i, (case, content))| {
@@ -794,8 +806,14 @@ fn enum_compare(e: &EnumDecl, types: &Types) -> TokenStream {
             None => quote!(#name::#case => #i),
         }
     });
-    let arms = e.cases.iter().filter(|(_, content)| content.is_some()).map(|(case, _)| {
-        quote!((#name::#case(a), #name::#case(b)) => #rt::ops::Compare::compare(a, b, site))
+    let arms = e.cases.iter().filter_map(|(case, content)| {
+        let t = content.as_ref()?;
+        Some(if comparable(t, types, &mut Vec::new()) {
+            quote!((#name::#case(a), #name::#case(b)) => #rt::ops::Compare::compare(a, b, site))
+        } else {
+            let fail = uncomparable();
+            quote!((#name::#case(_), #name::#case(_)) => #fail)
+        })
     });
     quote! {
         impl #rt::ops::Compare for #name {
