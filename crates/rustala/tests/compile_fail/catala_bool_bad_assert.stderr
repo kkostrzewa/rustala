@@ -1,0 +1,26 @@
+error[E0308]: mismatched types
+  --> tests/compile_fail/catala_bool_bad_assert.rs:3:1
+   |
+ 3 | / rustala::rustala! {
+ 4 | |   declaration scope Foo:
+ 5 | |     output x content integer
+...  |
+ 9 | |     assertion x
+   | |     --------- arguments to this function are incorrect
+10 | | }
+   | |_^ expected `bool`, found `BigInt`
+   |
+help: the return type of this call is `num_bigint::bigint::BigInt` due to the type of the argument passed
+  --> tests/compile_fail/catala_bool_bad_assert.rs:9:5
+   |
+ 3 | / rustala::rustala! {
+ 4 | |   declaration scope Foo:
+ 5 | |     output x content integer
+...  |
+ 9 | |     assertion x
+   | |     ^^^^^^^^^
+10 | | }
+   | |_- this argument influences the return type of `identity`
+note: function defined here
+  --> $RUST/core/src/convert/mod.rs
+   = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)

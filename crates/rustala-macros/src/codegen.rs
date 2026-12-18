@@ -422,6 +422,11 @@ fn check_scope_cycles(decls: &[ScopeDecl], blocks: &[ScopeBlock]) -> Result<()> 
                 def.consequence.scope_calls(&mut found);
                 callees.extend(found.into_iter().map(|(scope, span)| (scope.to_string(), span)));
             }
+            for a in &block.assertions {
+                let mut found = Vec::new();
+                a.check.scope_calls(&mut found);
+                callees.extend(found.into_iter().map(|(scope, span)| (scope.to_string(), span)));
+            }
         }
         calls.push((decl.name.to_string(), callees));
     }
@@ -682,6 +687,12 @@ fn scope(
     for defs in by_var.values().chain(by_sub.values().flat_map(|m| m.values())) {
         reads_anywhere.extend(reads_of(defs));
     }
+    let assertions: Vec<&Assertion> = blocks.iter().flat_map(|b| b.assertions.iter()).collect();
+    for a in &assertions {
+        let mut reads = Vec::new();
+        a.check.free_variables(&mut Vec::new(), &mut reads);
+        reads_anywhere.extend(reads.into_iter().map(|r| r.to_string()));
+    }
 
     // Variables computed inside the scope. A variable with no definition is
     // accepted only where Catala would not always fail on it: a context
@@ -843,6 +854,9 @@ fn scope(
         quote!(#name)
     }));
 
+    // Assertions, in source order, once every variable is computed.
+    let checks = assertions.iter().map(|a| assertion_check(a, &cx, &[])).collect::<Result<Vec<_>>>()?;
+
     let mut fn_docs = decl.docs.clone();
     for block in blocks {
         if !block.docs.is_empty() {
@@ -888,10 +902,11 @@ fn scope(
         #out_equal
 
         #fn_docs
-        #[allow(unused_variables, unreachable_code, unreachable_patterns, non_snake_case, clippy::redundant_clone, clippy::diverging_sub_expression, clippy::disallowed_names)]
+        #[allow(unused_variables, unreachable_code, unreachable_patterns, non_snake_case, clippy::redundant_clone, clippy::diverging_sub_expression, clippy::disallowed_names, clippy::question_mark)]
         pub fn #fn_name(input: &#in_name) -> ::core::result::Result<#out_name, #rt::Error> {
             #(#input_bindings)*
             #(#computations)*
+            #(#checks)*
             ::core::result::Result::Ok(#out_name { #(#outputs,)* })
         }
     })
@@ -1425,9 +1440,38 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let inner = expr(inner, cx, locals)?;
             quote_spanned!(*span=> #rt::ops::decimal_of(&(#inner)))
         }
-        Expr::Impossible(span) => quote_spanned! {*span=>
-            return ::core::result::Result::Err(#rt::Error::Impossible { file: file!(), line: line!() })
-        },
+        Expr::Impossible(span, message) => {
+            let message = optional_str(message);
+            quote_spanned! {*span=>
+                return ::core::result::Result::Err(#rt::Error::Impossible { message: #message, file: file!(), line: line!() })
+            }
+        }
+        Expr::Assert(assertion, body) => {
+            let check = assertion_check(assertion, cx, locals)?;
+            let body = expr(body, cx, locals)?;
+            quote!({ #check #body })
+        }
+    })
+}
+
+fn optional_str(text: &Option<String>) -> TokenStream {
+    match text {
+        Some(text) => quote!(::core::option::Option::Some(#text)),
+        None => quote!(::core::option::Option::None),
+    }
+}
+
+/// `if !check { return Err(AssertionFailed) }`.
+fn assertion_check(assertion: &Assertion, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
+    let rt = rt();
+    let check = expr(&assertion.check, cx, locals)?;
+    let message = optional_str(&assertion.message);
+    // Spanned at `assertion`, so that `line!()` names its line; `identity::<bool>`
+    // makes a check that is not a boolean a type error.
+    Ok(quote_spanned! {assertion.span=>
+        if !::core::convert::identity::<bool>(#check) {
+            return ::core::result::Result::Err(#rt::Error::AssertionFailed { message: #message, file: file!(), line: line!() });
+        }
     })
 }
 

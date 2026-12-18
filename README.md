@@ -33,11 +33,12 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec`, `tests/money` and `tests/date` programs, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload` and part of `tests/stdlib/date`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec`, `tests/money`, `tests/date` and `tests/assertions` programs, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload` and part of `tests/stdlib/date`, ported (some of them) | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
 | `crates/rustala/tests/dates.rs` | Dates and durations beyond Catala's tests | Passing |
+| `crates/rustala/tests/assertions.rs` | Assertions beyond Catala's tests | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
@@ -64,6 +65,9 @@ construct for construct.
   `output of Callee [with { -- x: e -- y: e }]`
 - Types `integer`, `decimal`, `money`, `boolean`, `date`, `duration`, tuples such as `(money, integer)`,
   declared structures and enumerations, and a scope's name for the type of its result
+- Assertions: `assertion e` in a scope block, and `assertion e in body` in
+  an expression, each optionally preceded by `#[error.message = "..."]`
+  (which `impossible` also takes)
 - `scope` blocks, several per scope, with `label`, `exception <label>`,
   `exception` alone (an exception to the variable's only unlabelled definition),
   `definition x equals e`, `definition x under condition c consequence equals e`
@@ -100,7 +104,9 @@ must be expanded at module level, not inside a function body.
 overrides the scope's definitions, `None` uses them.
 An enumeration becomes a Rust `enum` whose cases hold their content as one
 value: `-- Two content (money, integer)` is `Two((Money, Integer))`.
-Reaching `impossible` returns `Error::Impossible`.
+Reaching `impossible` returns `Error::Impossible`, and an assertion that
+does not hold returns `Error::AssertionFailed`; both carry the line and the
+`#[error.message]`, if any.
 A function is a `rustala::Func<A, R>`, called from Rust with
 `f.call(argument)`, which returns `Result<R, Error>`; a function of several
 parameters takes them as a tuple, `f.call((a, b))`. In `ScopeIn`, a `context`
@@ -133,6 +139,12 @@ These follow Catala and are checked against Catala's own tests
   own for the arguments where one of them applies, and only those. A function
   passed with `output of S with { -- f: g }` applies to every argument.
 - A `condition` can also be defined with `definition c equals e`.
+- A scope's assertions are checked in source order once all its variables
+  are computed; the first that does not hold is the scope's error (Catala
+  reports all of them). A variable read by an assertion is computed, so it
+  must be defined. `assertion e in body` checks `e` before evaluating `body`.
+  Other attributes, and `#[error.message]` before a definition, are ignored,
+  as Catala does (with a warning).
 - A date is a day of the Gregorian calendar; a duration keeps its years,
   months and days apart (`1 month` is not `30 day`). `date + duration` adds
   years and months first, then days. If the years and months land on a day
@@ -185,9 +197,9 @@ alternatives of an or-pattern. Rust's type checker catches type errors
 (`integer * decimal`, `date < duration`), and the error points at the
 operator, but the message names Rust types such as `BigInt`.
 
-Not supported yet: `assertion`, lists, `optional` (`Present`/`Absent`),
-`integer of` and the other conversions besides `decimal of`, attributes such
-as `#[error.message = "..."]` on `impossible`, the standard library's
+Not supported yet: Catala's `--no-fail-on-assert` mode, lists, `optional`
+(`Present`/`Absent`), `integer of` and the other conversions besides
+`decimal of`, the standard library's
 `Date.Month` and `Date.Day_of_week` enumerations and the functions that use
 them or lists (`Date.day_of_week`, `Duration.sum`), its other modules
 (`MonthYear`, `Period`, ...), and `<` on structures and enumerations.

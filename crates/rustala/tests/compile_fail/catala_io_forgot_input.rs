@@ -1,5 +1,4 @@
-// Ported from Catala tests/io/bad/forgot_input.catala_en (Apache-2.0),
-// without its `assertion a.a = 1`, which Rustala does not support yet.
+// Ported from Catala tests/io/bad/forgot_input.catala_en (Apache-2.0).
 // Catala: This subscope variable is a mandatory input but no definition was provided.
 rustala::rustala! {
   declaration scope A:
@@ -11,5 +10,8 @@ rustala::rustala! {
 
   scope A:
     definition a equals x + 1
+
+  scope B:
+    assertion a.a = 1
 }
 fn main() {}

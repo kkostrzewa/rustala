@@ -52,8 +52,12 @@ pub enum Error {
     /// No definition of the variable applied.
     NoDefinitionApplies { variable: &'static str },
     /// Evaluation reached `impossible`, for example a `match` case the law
-    /// says cannot happen.
-    Impossible { file: &'static str, line: u32 },
+    /// says cannot happen. The message is that of an
+    /// `#[error.message = "..."]` attribute on `impossible`.
+    Impossible { message: Option<&'static str>, file: &'static str, line: u32 },
+    /// An `assertion` did not hold. The message is that of an
+    /// `#[error.message = "..."]` attribute on the assertion.
+    AssertionFailed { message: Option<&'static str>, file: &'static str, line: u32 },
     /// A division's divisor evaluated to zero.
     DivisionByZero { file: &'static str, line: u32 },
     /// `date + duration` landed on a day its month does not have, and the
@@ -83,7 +87,14 @@ impl fmt::Display for Error {
             Error::NoDefinitionApplies { variable } => {
                 write!(f, "no definition of `{variable}` applies")
             }
-            Error::Impossible { file, line } => write!(f, "\"impossible\" computation reached ({file}:{line})"),
+            Error::Impossible { message: None, file, line } => write!(f, "\"impossible\" computation reached ({file}:{line})"),
+            Error::Impossible { message: Some(message), file, line } => {
+                write!(f, "\"impossible\" computation reached: {message} ({file}:{line})")
+            }
+            Error::AssertionFailed { message: None, file, line } => write!(f, "assertion failed ({file}:{line})"),
+            Error::AssertionFailed { message: Some(message), file, line } => {
+                write!(f, "assertion failed: {message} ({file}:{line})")
+            }
             Error::DivisionByZero { file, line } => write!(f, "division by zero ({file}:{line})"),
             Error::AmbiguousDateComputation { file, line } => {
                 write!(f, "ambiguous date computation with no rounding mode specified ({file}:{line})")

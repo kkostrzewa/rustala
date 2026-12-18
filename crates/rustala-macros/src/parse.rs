@@ -17,7 +17,7 @@ const KEYWORDS: &[&str] = &[
     "declaration", "structure", "scope", "data", "content", "input", "internal", "output", "context",
     "label", "exception", "definition", "rule", "under", "condition", "consequence", "equals", "fulfilled",
     "if", "then", "else", "and", "or", "not", "true", "false", "enumeration", "match", "with", "pattern",
-    "anything", "impossible", "let", "in", "of", "depends", "year", "month", "day",
+    "anything", "impossible", "let", "in", "of", "depends", "year", "month", "day", "assertion",
 ];
 
 fn peek_kw(input: ParseStream, kw: &str) -> bool {
@@ -396,8 +396,24 @@ fn parse_scope_block(input: ParseStream, docs: Vec<String>) -> Result<ScopeBlock
     input.parse::<Token![:]>()?;
     let mut definitions = Vec::new();
     let mut rounding = Vec::new();
+    let mut assertions = Vec::new();
     loop {
-        if ["label", "exception", "definition", "rule"].iter().any(|k| peek_kw(input, k)) {
+        // Catala accepts `#[error.message = "..."]` before any item, and
+        // ignores it (with a warning) on anything but an assertion. Doc
+        // comments before the next `scope` belong to that block.
+        let fork = input.fork();
+        parse_catala_attributes(&fork)?;
+        let item_follows =
+            ["assertion", "label", "exception", "definition", "rule", "date"].iter().any(|k| peek_kw(&fork, k));
+        if !item_follows {
+            break;
+        }
+        let message = parse_catala_attributes(input)?;
+        if peek_kw(input, "assertion") {
+            let span = kw(input, "assertion")?;
+            let check = parse_expr(input)?;
+            assertions.push(Assertion { check, message, span });
+        } else if ["label", "exception", "definition", "rule"].iter().any(|k| peek_kw(input, k)) {
             definitions.push(parse_def(input)?);
         } else if peek_kw(input, "date") {
             let span = kw(input, "date")?;
@@ -415,10 +431,7 @@ fn parse_scope_block(input: ParseStream, docs: Vec<String>) -> Result<ScopeBlock
             break;
         }
     }
-    if peek_kw(input, "assertion") {
-        return Err(input.error("`assertion` is not supported yet"));
-    }
-    Ok(ScopeBlock { docs, name, definitions, rounding })
+    Ok(ScopeBlock { docs, name, definitions, rounding, assertions })
 }
 
 fn parse_def(input: ParseStream) -> Result<Def> {
@@ -493,6 +506,17 @@ fn parse_def(input: ParseStream) -> Result<Def> {
 // unary minus, function call (`f of x`), field access.
 
 fn parse_expr(input: ParseStream) -> Result<Expr> {
+    let message = parse_catala_attributes(input)?;
+    if peek_kw(input, "assertion") {
+        let span = kw(input, "assertion")?;
+        let check = parse_expr(input)?;
+        kw(input, "in")?;
+        let body = parse_expr(input)?;
+        return Ok(Expr::Assert(Box::new(Assertion { check, message, span }), Box::new(body)));
+    }
+    if message.is_some() && peek_kw(input, "impossible") {
+        return Ok(Expr::Impossible(kw(input, "impossible")?, message));
+    }
     if peek_kw(input, "if") {
         kw(input, "if")?;
         let condition = parse_expr(input)?;
@@ -698,7 +722,7 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
         return parse_match(input);
     }
     if peek_kw(input, "impossible") {
-        return Ok(Expr::Impossible(kw(input, "impossible")?));
+        return Ok(Expr::Impossible(kw(input, "impossible")?, None));
     }
     if peek_kw(input, "output") {
         let start = kw(input, "output")?;
@@ -822,6 +846,38 @@ fn days_in_month(year: i64, month: i64) -> i64 {
         4 | 6 | 9 | 11 => 30,
         _ => 31,
     }
+}
+
+/// Catala's attributes, `#[name.path = "value"]` or `#[name]`, written before
+/// an assertion, `impossible` or a scope item. Returns the message of
+/// `#[error.message = "..."]`; Catala ignores the others when running a
+/// program, and so does Rustala.
+fn parse_catala_attributes(input: ParseStream) -> Result<Option<String>> {
+    let mut message = None;
+    while input.peek(Token![#]) && input.peek2(syn::token::Bracket) {
+        input.parse::<Token![#]>()?;
+        let content;
+        syn::bracketed!(content in input);
+        let mut path = vec![Ident::parse_any(&content)?.to_string()];
+        while content.peek(Token![.]) {
+            content.parse::<Token![.]>()?;
+            path.push(Ident::parse_any(&content)?.to_string());
+        }
+        if content.peek(Token![=]) {
+            content.parse::<Token![=]>()?;
+            let value: Lit = content.parse()?;
+            if path == ["error", "message"] {
+                let Lit::Str(text) = value else {
+                    return Err(syn::Error::new(value.span(), "expected a string: #[error.message = \"...\"]"));
+                };
+                message = Some(text.value());
+            }
+        }
+        if !content.is_empty() {
+            return Err(content.error("expected `]`"));
+        }
+    }
+    Ok(message)
 }
 
 /// `{ -- field: e -- field: e }`.
