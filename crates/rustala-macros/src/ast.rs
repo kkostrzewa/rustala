@@ -21,6 +21,9 @@ pub enum Item {
 pub struct TopDef {
     pub docs: Vec<String>,
     pub name: Ident,
+    /// The generated function's name: `name`, or `name_` when a scope's
+    /// function already has that name.
+    pub rust_name: Ident,
     pub ty: Type,
     pub body: Expr,
 }

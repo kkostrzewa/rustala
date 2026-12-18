@@ -118,13 +118,35 @@ fn doc_lines(attrs: &[Attribute]) -> Result<Vec<String>> {
     Ok(lines)
 }
 
+/// The attributes before an item: the text of its `///` comments (and
+/// `#[doc = "..."]`), one entry per line. Other attributes, such as
+/// `#[test]` or `#[passthrough.attr = "..."]`, are ignored.
+fn item_attributes(input: ParseStream) -> Result<Vec<String>> {
+    let mut lines = Vec::new();
+    while input.peek(Token![#]) && input.peek2(syn::token::Bracket) {
+        input.parse::<Token![#]>()?;
+        let content;
+        syn::bracketed!(content in input);
+        let first = Ident::parse_any(&content)?;
+        if first == "doc" && content.peek(Token![=]) && content.peek2(syn::LitStr) {
+            content.parse::<Token![=]>()?;
+            let text = content.parse::<syn::LitStr>()?.value();
+            for line in text.lines() {
+                lines.push(line.strip_prefix(' ').unwrap_or(line).to_string());
+            }
+        }
+        content.parse::<proc_macro2::TokenStream>()?;
+    }
+    Ok(lines)
+}
+
 impl Parse for Program {
     fn parse(input: ParseStream) -> Result<Self> {
         // `//!` comments: the document's preamble. Accepted and not used yet.
         doc_lines(&input.call(Attribute::parse_inner)?)?;
         let mut items = Vec::new();
         while !input.is_empty() {
-            let docs = doc_lines(&input.call(Attribute::parse_outer)?)?;
+            let docs = item_attributes(input)?;
             if peek_kw(input, "declaration") {
                 kw(input, "declaration")?;
                 if peek_kw(input, "structure") {
@@ -156,6 +178,8 @@ thread_local! {
 }
 
 fn parse_type(input: ParseStream) -> Result<Type> {
+    // Attributes on a type, such as `content #[x] integer`, are ignored.
+    parse_catala_attributes(input)?;
     if input.peek(syn::token::Paren) {
         let content;
         syn::parenthesized!(content in input);
@@ -253,7 +277,7 @@ fn parse_topdef(input: ParseStream, docs: Vec<String>) -> Result<TopDef> {
     let ty = parse_content(input)?;
     kw(input, "equals")?;
     let body = parse_expr(input)?;
-    Ok(TopDef { docs, name, ty, body })
+    Ok(TopDef { docs, rust_name: name.clone(), name, ty, body })
 }
 
 fn parse_structure(input: ParseStream, docs: Vec<String>) -> Result<StructDecl> {
@@ -261,7 +285,7 @@ fn parse_structure(input: ParseStream, docs: Vec<String>) -> Result<StructDecl> 
     let name = name(input, "a structure name")?;
     input.parse::<Token![:]>()?;
     let mut fields = Vec::new();
-    while peek_kw(input, "data") {
+    while attributes_before(input, |i| peek_kw(i, "data"))? {
         kw(input, "data")?;
         let field = self::name(input, "a field name")?;
         kw(input, "content")?;
@@ -275,7 +299,7 @@ fn parse_enumeration(input: ParseStream, docs: Vec<String>) -> Result<EnumDecl> 
     let name = name(input, "an enumeration name")?;
     input.parse::<Token![:]>()?;
     let mut cases = Vec::new();
-    while peek_alt(input) {
+    while attributes_before(input, peek_alt)? {
         alt(input)?;
         let case = constructor_name(input)?;
         let content = if peek_kw(input, "content") {
@@ -389,6 +413,10 @@ fn parse_scope_decl(input: ParseStream, docs: Vec<String>) -> Result<ScopeDecl> 
     let mut vars = Vec::new();
     let mut subscopes = Vec::new();
     loop {
+        attributes_before(input, |i| {
+            ["input", "internal", "output", "context"].iter().any(|k| peek_kw(i, k))
+                || (self::name(i, "").is_ok() && peek_kw(i, "scope"))
+        })?;
         // `sub scope Callee` and `output sub scope Callee`.
         let fork = input.fork();
         let output = peek_kw(&fork, "output") && kw(&fork, "output").is_ok();
@@ -752,6 +780,9 @@ fn parse_with(input: ParseStream) -> Result<Expr> {
 }
 
 fn parse_unary(input: ParseStream) -> Result<Expr> {
+    // Catala accepts attributes, such as `#[debug.print]`, before any
+    // operand; Rustala ignores them.
+    parse_catala_attributes(input)?;
     if input.peek(Token![-]) && !peek_alt(input) {
         let span = input.parse::<Token![-]>()?.span;
         typed_suffix(input)?;
@@ -1136,12 +1167,16 @@ fn parse_catala_attributes(input: ParseStream) -> Result<Option<String>> {
         }
         if content.peek(Token![=]) {
             content.parse::<Token![=]>()?;
-            let value: Lit = content.parse()?;
             if path == ["error", "message"] {
+                let value: Lit = content.parse()?;
                 let Lit::Str(text) = value else {
                     return Err(syn::Error::new(value.span(), "expected a string: #[error.message = \"...\"]"));
                 };
                 message = Some(text.value());
+            } else {
+                // Any other attribute's value, a literal or an expression
+                // such as `Enum`, is ignored.
+                content.parse::<proc_macro2::TokenStream>()?;
             }
         }
         if !content.is_empty() {
@@ -1149,6 +1184,20 @@ fn parse_catala_attributes(input: ParseStream) -> Result<Option<String>> {
         }
     }
     Ok(message)
+}
+
+/// Whether `next` holds after any attributes (such as `#[doc = "..."]` or a
+/// `///` comment); if so the attributes are skipped, as Rustala ignores them
+/// on structure fields, enumeration cases and scope variables. Attributes
+/// followed by something else, such as the next declaration, are left.
+fn attributes_before(input: ParseStream, next: impl Fn(ParseStream) -> bool) -> Result<bool> {
+    let fork = input.fork();
+    parse_catala_attributes(&fork)?;
+    if !next(&fork) {
+        return Ok(false);
+    }
+    parse_catala_attributes(input)?;
+    Ok(true)
 }
 
 /// `{ -- field: e -- field: e }`.
