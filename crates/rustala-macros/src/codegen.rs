@@ -22,6 +22,9 @@ struct Cx<'a> {
     globals: &'a HashMap<String, &'a TopDef>,
     /// The scope's `date round up` or `date round down`, if any.
     rounding: Option<Rounding>,
+    /// The type arguments (`::<(), _>`) for the polymorphic call being
+    /// generated, set by [`polymorphic_call`] and taken by the call.
+    pinned: std::cell::Cell<Option<TokenStream>>,
 }
 
 impl Cx<'_> {
@@ -459,7 +462,7 @@ fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globa
     let vars = HashMap::new();
     let subs = HashMap::new();
     // Top-level definitions have no rounding mode, as in Catala.
-    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding: None };
+    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding: None, pinned: Default::default() };
     let docs = docs_attr(&t.docs);
     let name = &t.name;
     let body = expr(&t.body, &cx, &param_locals(&t.ty))?;
@@ -490,6 +493,107 @@ fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globa
             ::core::result::Result::Ok(#body)
         }
     })
+}
+
+/// The parts of a value that the rest of the program never reads.
+enum Unused {
+    /// No part is known to be unused.
+    None,
+    /// The whole value.
+    All,
+    /// These components of a tuple (from 1).
+    Components(Vec<usize>),
+    /// Every component of a tuple but this one (from 1).
+    AllBut(usize),
+}
+
+impl Unused {
+    fn component(&self, i: usize) -> bool {
+        match self {
+            Unused::None => false,
+            Unused::All => true,
+            Unused::Components(c) => c.contains(&i),
+            Unused::AllBut(j) => i != *j,
+        }
+    }
+}
+
+/// How `body` reads the value a `let` binds: not at all, only some of its
+/// tuple components (`x.2`), or wholly. Conservative: a name that `body`
+/// binds again counts as read.
+fn unused_components(binder: &Binder, body: &Expr) -> Unused {
+    match binder {
+        Binder::One(x) => {
+            let mut indices = Vec::new();
+            if !only_indexed(body, x, &mut indices) {
+                return Unused::None;
+            }
+            if indices.is_empty() {
+                return Unused::All;
+            }
+            // Components are counted from 1; the tuple's size is not known
+            // here, so list the unused ones up to a bound the caller checks.
+            Unused::Components((1..=64).filter(|i| !indices.contains(i)).collect())
+        }
+        Binder::Tuple(names) => Unused::Components(
+            names.iter().enumerate().filter(|(_, n)| !mentions(body, n)).map(|(i, _)| i + 1).collect(),
+        ),
+    }
+}
+
+/// Whether every occurrence of `x` in `e` is `x.i`, collecting the `i`s.
+fn only_indexed(e: &Expr, x: &Ident, indices: &mut Vec<usize>) -> bool {
+    match e {
+        Expr::TupleIndex(base, i, _) if matches!(base.as_ref(), Expr::Var(v) if v == x) => {
+            indices.push(*i);
+            true
+        }
+        Expr::Var(v) => v != x,
+        _ => e.children().into_iter().all(|c| only_indexed(c, x, indices)),
+    }
+}
+
+fn mentions(e: &Expr, x: &Ident) -> bool {
+    match e {
+        Expr::Var(v) => v == x,
+        _ => e.children().into_iter().any(|c| mentions(c, x)),
+    }
+}
+
+/// A call to a polymorphic top-level function whose result is partly
+/// unused, generated with its type arguments: `()` for each type variable
+/// that only the unused parts of the result mention, which nothing could
+/// otherwise determine, and `_` for the others. `None` when `e` is no such
+/// call.
+fn polymorphic_call(e: &Expr, unused: &Unused, cx: &Cx, locals: &[Local]) -> Option<Result<TokenStream>> {
+    let Expr::Call(function, _, _) = e else { return None };
+    let Expr::Var(name) = function.as_ref() else { return None };
+    let global = cx.global(name, locals)?;
+    let (params, result) = global.ty.as_function()?;
+    let mut all = Vec::new();
+    global.ty.vars(&mut all);
+    if all.is_empty() || matches!(unused, Unused::None) {
+        return None;
+    }
+    let mut determined = Vec::new();
+    params.iter().for_each(|(_, t)| t.vars(&mut determined));
+    match result {
+        Type::Tuple(items) => {
+            for (i, item) in items.iter().enumerate() {
+                if !unused.component(i + 1) {
+                    item.vars(&mut determined);
+                }
+            }
+        }
+        other if !matches!(unused, Unused::All) => other.vars(&mut determined),
+        _ => {}
+    }
+    if all.iter().all(|v| determined.contains(v)) {
+        return None;
+    }
+    let args = all.iter().map(|v| if determined.contains(v) { quote!(_) } else { quote!(()) });
+    cx.pinned.set(Some(quote!(::<#(#args),*>)));
+    Some(expr(e, cx, locals))
 }
 
 /// A top-level definition used as a value: the constant's value, or the
@@ -775,7 +879,7 @@ fn scope(
     let subs: HashMap<String, (&SubScope, &ScopeDecl)> =
         decl.subscopes.iter().map(|s| (s.name.to_string(), (s, scopes[&s.scope.to_string()]))).collect();
     let rounding = scope_rounding(blocks)?;
-    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding };
+    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding, pinned: Default::default() };
 
     // Definitions grouped by variable, in source order. Inputs of a
     // sub-scope `s` are grouped under `s.x`.
@@ -1487,7 +1591,11 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         }
         Expr::Let(binder, value, body) => {
             let ty = cx.types.static_type(value, cx.vars, locals);
-            let value = expr(value, cx, locals)?;
+            let unused = unused_components(binder, body);
+            let value = match polymorphic_call(value, &unused, cx, locals) {
+                Some(call) => call?,
+                None => expr(value, cx, locals)?,
+            };
             let mut inner = locals.to_vec();
             inner.extend(binder_locals(binder, ty));
             let body = expr(body, cx, &inner)?;
@@ -1549,7 +1657,11 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             quote_spanned!(*span=> (#(#items),*))
         }
         Expr::TupleIndex(base, index, span) => {
-            let base = expr(base, cx, locals)?;
+            let others = Unused::AllBut(*index);
+            let base = match polymorphic_call(base, &others, cx, locals) {
+                Some(call) => call?,
+                None => expr(base, cx, locals)?,
+            };
             let index = syn::Index { index: (*index - 1) as u32, span: *span };
             quote!((#base).#index)
         }
@@ -1630,6 +1742,7 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             builtin_call(module, name, args, *span, cx, locals)?
         }
         Expr::Call(function, args, span) => {
+            let pinned = cx.pinned.take();
             // Like Catala, a function of several parameters may be given one
             // tuple of its arguments.
             let mut arity = args.len();
@@ -1650,6 +1763,7 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             // A top-level function is called directly.
             if let Expr::Var(name) = function.as_ref() {
                 if cx.global(name, locals).is_some_and(|t| t.ty.as_function().is_some()) {
+                    let name = quote!(#name #pinned);
                     if args.len() == 1 && arity > 1 {
                         let tuple = &args[0];
                         let names: Vec<Ident> = (0..arity).map(|i| format_ident!("arg{i}", span = proc_macro2::Span::mixed_site())).collect();

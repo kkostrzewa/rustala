@@ -1,0 +1,10 @@
+error[E0282]: type annotations needed for `(Vec<_>, Vec<()>)`
+  --> tests/compile_fail/poly_undetermined_read.rs:10:9
+   |
+10 |     let vs equals two of 0 in
+   |         ^^            -- type must be known at this point
+   |
+help: consider giving `vs` an explicit type, where the placeholders `_` are specified
+   |
+10 |     let vs: (Vec<_>, _) equals two of 0 in
+   |           +++++++++++++

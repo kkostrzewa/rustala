@@ -188,10 +188,14 @@ for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
 A polymorphic one is generic: `anything of type t` is a type parameter
 `t: Clone + 'static`, in the order the variables first appear in the
 parameters, then the result (a bare `anything` is named `anything_<n>`).
-Rust must determine every type parameter at each use: a call such as
-`many_vars of 0` in Catala's `tests/typing/good/polymorphism`, whose result
-mentions type variables that nothing ever fixes, is rejected with "type
-annotations needed", though Catala accepts it (see below).
+Rust must determine every type parameter at each use. Where a call's result
+is bound by `let` or indexed (`(f of x).2`), a type variable that only the
+parts of the result never read mention (and no parameter) is fixed to `()`,
+so `many_vars of 0` in Catala's `tests/typing/good/polymorphism` works. A
+type variable that nothing fixes in a part that is read, such as
+`number of (f of x).1` where `f` returns a `list of anything of type a`, is
+still rejected with "type annotations needed", though Catala accepts it (see
+below).
 It generates `struct ScopeIn`, `struct ScopeOut`, `type Scope = ScopeOut` (Catala's
 name for a scope's result) and `fn scope(&ScopeIn) -> Result<ScopeOut, Error>`.
 Scope calls call that function as `self::scope`, so a program that uses them
@@ -307,7 +311,7 @@ operator, but the message names Rust types such as `BigInt`.
 Not supported yet: Catala's `--no-fail-on-assert` mode.
 A value whose type Catala leaves open, such as `Absent` or `[]` that nothing
 else constrains, or a polymorphic definition's type variable that nothing
-fixes at a call, is rejected because Rust must pick a type for it.
+fixes in a part of a call's result that is read, is rejected because Rust must pick a type for it.
 
 ## Differences from Catala syntax
 
