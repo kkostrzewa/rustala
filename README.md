@@ -52,7 +52,7 @@ construct for construct.
 | `crates/rustala/tests/catala_attributes.rs` | Catala's `tests/attributes` and `tests/name_resolution/good/conflicts` | Passing |
 | `crates/rustala/tests/catala_json.rs` | Catala's `tests/json` (JSON input and output), and `tests/modules/good/text_use` and `text_dict_use` (`#[json = ...]` literals) | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
-| `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
+| `crates/rustala-transpile` | `catala2rustala`: Catala (English, French, Polish) → Rustala, token by token; `survey.sh` runs it on Catala's examples and tests ([results](crates/rustala-transpile/SURVEY.md)) | Works; what fails is what `rustala!` lacks |
 
 ## What `rustala!` supports
 
