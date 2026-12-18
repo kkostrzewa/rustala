@@ -194,6 +194,9 @@ them or lists (`Date.day_of_week`, `Duration.sum`), its other modules
 
 ## Differences from Catala syntax
 
+Every known difference from Catala, not only syntax, is listed in
+[docs/catala-differences.md](docs/catala-differences.md).
+
 Everything inside a `rustala!` block is Catala syntax except:
 
 | Catala | Rustala | Why |
