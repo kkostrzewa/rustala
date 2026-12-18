@@ -340,7 +340,20 @@ Everything inside a `rustala!` block is Catala syntax except:
 |---|---|---|
 | Markdown prose and ` ```catala ` fences | `///` and `//!` doc comments | Backticks are not Rust tokens |
 | `# comment` | `// comment` | Apostrophes and quotes in comments break Rust's tokenizer |
-| `100 €` | to be decided | `€` is not a Rust token |
+| `100 €` | `100 EUR` (in `rustala_fr!`) | `€` is not a Rust token |
+| `champ d'application`, `n'importe quel` | `champ_d_application`, `n_importe_quel` | Rust 2021 reserves the `d'` and `n'` prefixes |
+
+### French
+
+`rustala_fr!` takes Catala's French syntax (`déclaration champ_d_application
+Test:`, `définition x égal à 0,5`, `selon e sous forme -- A contenu x : ...`)
+and translates its keywords, from Catala's `languages/french.json`, into
+the English ones before parsing. A comma that touches a digit on each side
+is a decimal comma (`0,5`); `(0, 5)` is a tuple. Money is written with
+`EUR` after the amount, with spaces between thousands if you like:
+`1 234,56 EUR`. Error messages still name the English keywords. The French
+names of the standard library (`Date.jour_de_la_semaine`, `MoisAnnée`) are
+not translated yet.
 
 `if` and `let` can be the right operand of an operator and extend as far
 right as they can: `x + if c then 1 else 0`.
