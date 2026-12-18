@@ -259,3 +259,48 @@ mod scope_results {
         assert!(s(&SIn {}).unwrap().same);
     }
 }
+
+/// The program's own enumerations hide the standard library's: an
+/// unqualified `January` here is `Mois.January`, while `Date.Month.January`
+/// stays the standard library's.
+mod own_month {
+    use super::*;
+    use rustala::runtime::stdlib::date::{DayOfWeek, Month as StdMonth};
+    rustala! {
+      declaration enumeration Mois:
+        -- January
+        -- Other
+
+      declaration scope M:
+        input d content date
+        output mine content Mois
+        output std content Date.Month
+        output std_number content integer
+        output weekend content boolean
+
+      scope M:
+        definition mine equals if d < |2000-01-01| then Other else January
+        definition std equals Date.Month.January
+        definition std_number equals Date.month_to_integer of std
+        definition weekend equals
+          match Date.day_of_week of d with pattern
+          -- Saturday or Sunday: true
+          -- anything: false
+    }
+
+    #[test]
+    fn derived() {
+        let out = m(&MIn { d: date("2024-02-29") }).unwrap();
+        assert_eq!(out.mine, Mois::January);
+        assert_eq!(out.std, StdMonth::January);
+        assert_eq!(out.std_number, Integer::from(1));
+        assert!(!out.weekend);
+        assert!(m(&MIn { d: date("2024-03-02") }).unwrap().weekend);
+        // derived: day numbers either side of 1970 and across centuries.
+        let days = [("1970-01-01", DayOfWeek::Thursday), ("1969-12-31", DayOfWeek::Wednesday), ("2000-02-29", DayOfWeek::Tuesday), ("1600-03-01", DayOfWeek::Wednesday)];
+        for (d, expected) in days {
+            let got = rustala::runtime::stdlib::date::day_of_week(&date(d), rustala::runtime::ops::Site::new(rustala::runtime::Rounding::Abort, "", 0)).unwrap();
+            assert_eq!(got, expected, "{d}");
+        }
+    }
+}

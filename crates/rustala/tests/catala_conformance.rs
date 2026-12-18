@@ -7,8 +7,8 @@
 //! in `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`,
 //! and the top-level definition tests of `tests/name_resolution`, `tests/trace`,
 //! `tests/scope` and `tests/func`, the date tests of `tests/date`,
-//! `tests/typing/good/overload`, `tests/name_resolution/good/keywords` and
-//! `tests/stdlib/date`, and the assertion tests of `tests/assertions`,
+//! `tests/typing/good/overload`, `tests/name_resolution/good/keywords`,
+//! `tests/stdlib/date` and `tests/date/good/jour_de_la_semaine`, and the assertion tests of `tests/assertions`,
 //! `tests/trace`, `tests/dec` and `tests/money`, and the list tests of
 //! `tests/array`, `tests/tuples`, `tests/stdlib/list` and `tests/func`.
 //! Each module names the file it ports.
@@ -2746,51 +2746,46 @@ mod keywords {
     }
 }
 
-/// tests/stdlib/date.catala_en: the assertions on functions of the `Date`
-/// module, each group ported as an output. Not ported: `all_months`,
-/// `integer_to_month`, `month_to_integer` (lists and `Date.Month`) and
-/// `day_of_week`.
+/// tests/stdlib/date.catala_en, as is.
 mod stdlib_date {
     use super::*;
+    use rustala::runtime::stdlib::date::Month;
     rustala! {
       declaration scope Tunit:
         output d1 content date
         output d2 content date
         output d3 content date
-        output min_max content boolean
-        output add_sub content boolean
-        output ymd content boolean
-        output month_ends content boolean
-        output year_ends content boolean
-        output old_enough content boolean
-        output young_enough content boolean
+
+        output all_months content list of Date.Month
 
       scope Tunit:
         definition d1 equals |2000-01-01|
         definition d2 equals |2010-06-06|
         definition d3 equals |2020-12-31|
 
-        definition min_max equals
-          Date.min of d1, d2 = d1 and Date.min of d2, d3 = d2
-          and Date.max of d1, d2 = d2 and Date.max of d2, d3 = d3
+        // min/max
+        assertion Date.min of d1, d2 = d1 and Date.min of d2, d3 = d2
+        assertion Date.max of d1, d2 = d2 and Date.max of d2, d3 = d3
 
-        definition add_sub equals
-          Date.add_round_down of |2026-05-31|, 1 month = |2026-06-30|
-          and Date.add_round_down of |2000-02-29|, 1 year = |2001-02-28|
-          and Date.add_round_up of |2026-05-31|, 1 month = |2026-07-01|
-          and Date.add_round_up of |2000-02-29|, 1 year = |2001-03-01|
-          and Date.sub_round_down of |2026-05-31|, 1 month = |2026-04-30|
-          and Date.sub_round_down of |2000-02-29|, 1 year = |1999-02-28|
-          and Date.sub_round_up of |2026-05-31|, 1 month = |2026-05-01|
-          and Date.sub_round_up of |2000-02-29|, 1 year = |1999-03-01|
+        // add/sub
+        assertion Date.add_round_down of |2026-05-31|, 1 month = |2026-06-30|
+        assertion Date.add_round_down of |2000-02-29|, 1 year = |2001-02-28|
+        assertion Date.add_round_up of |2026-05-31|, 1 month = |2026-07-01|
+        assertion Date.add_round_up of |2000-02-29|, 1 year = |2001-03-01|
+        assertion Date.sub_round_down of |2026-05-31|, 1 month = |2026-04-30|
+        assertion Date.sub_round_down of |2000-02-29|, 1 year = |1999-02-28|
+        assertion Date.sub_round_up of |2026-05-31|, 1 month = |2026-05-01|
+        assertion Date.sub_round_up of |2000-02-29|, 1 year = |1999-03-01|
 
-        definition ymd equals
+        // to_ymd/get_(year|month|day)
+        assertion
           Date.to_year_month_day of d1 = (2000, 01, 01)
           and Date.get_year of d2 = 2010
           and Date.get_month of d3 = 12
           and Date.get_day of d2 = 6
 
-        definition month_ends equals
+        // (first|last)_day_of_month
+        assertion
           Date.first_day_of_month of d1 = |2000-01-01|
           and Date.first_day_of_month of d2 = |2010-06-01|
           and Date.first_day_of_month of d3 = |2020-12-01|
@@ -2799,7 +2794,8 @@ mod stdlib_date {
           and Date.last_day_of_month of d3 = |2020-12-31|
           and Date.last_day_of_month of |2000-02-01| = |2000-02-29|
 
-        definition year_ends equals
+        // (first|last)_day_of_year
+        assertion
           Date.first_day_of_year of d1 = |2000-01-01|
           and Date.first_day_of_year of d2 = |2010-01-01|
           and Date.first_day_of_year of d3 = |2020-01-01|
@@ -2807,33 +2803,118 @@ mod stdlib_date {
           and Date.last_day_of_year of d2 = |2010-12-31|
           and Date.last_day_of_year of d3 = |2020-12-31|
 
-        definition old_enough equals
+        // Months
+        definition all_months equals
+          [ January; February; March; April; May; June; July; August; September; October; November; December ]
+
+        assertion (map each i among [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10; 11; 12 ] to Date.integer_to_month of i) = all_months
+        assertion (map each i among all_months to Date.month_to_integer of i) = [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10; 11; 12 ]
+
+        // is_old_enough_*
+        assertion
           Date.is_old_enough_rounding_down of |2000-06-01|, 24 year, |2024-06-15| = true
           and Date.is_old_enough_rounding_down of |2000-06-01|, 24 year, |2024-05-15| = false
           and Date.is_old_enough_rounding_down of |2000-01-31|, 1 month, |2000-02-29| = true
-          and Date.is_old_enough_rounding_up of |2000-06-01|, 24 year, |2024-06-15| = true
+        assertion
+          Date.is_old_enough_rounding_up of |2000-06-01|, 24 year, |2024-06-15| = true
           and Date.is_old_enough_rounding_up of |2000-06-01|, 24 year, |2024-05-15| = false
           and Date.is_old_enough_rounding_up of |2000-01-31|, 1 month, |2000-02-29| = false
 
-        definition young_enough equals
+        // is_young_enough_*
+        assertion
           Date.is_young_enough_rounding_down of |2000-06-01|, 24 year, |2024-06-15| = false
           and Date.is_young_enough_rounding_down of |2000-06-01|, 24 year, |2024-05-15| = true
           and Date.is_young_enough_rounding_down of |2000-01-31|, 1 month, |2000-02-29| = false
-          and Date.is_young_enough_rounding_up of |2000-06-01|, 24 year, |2024-06-15| = false
+        assertion
+          Date.is_young_enough_rounding_up of |2000-06-01|, 24 year, |2024-06-15| = false
           and Date.is_young_enough_rounding_up of |2000-06-01|, 24 year, |2024-05-15| = true
           and Date.is_young_enough_rounding_up of |2000-01-31|, 1 month, |2000-02-29| = true
+
+        // day of week
+        assertion
+          Date.day_of_week of |2025-12-31| = Wednesday
+          and Date.day_of_week of |2026-01-01| = Thursday
+          and Date.day_of_week of |1930-09-11| = Thursday
     }
 
     #[test]
     fn catala() {
         let out = tunit(&TunitIn {}).unwrap();
-        assert!(out.min_max, "min/max");
-        assert!(out.add_sub, "add/sub");
-        assert!(out.ymd, "to_ymd/get_(year|month|day)");
-        assert!(out.month_ends, "(first|last)_day_of_month");
-        assert!(out.year_ends, "(first|last)_day_of_year");
-        assert!(out.old_enough, "is_old_enough_*");
-        assert!(out.young_enough, "is_young_enough_*");
+        // derived: the months in order.
+        assert_eq!(out.all_months.len(), 12);
+        assert_eq!(out.all_months[0], Month::January);
+        assert_eq!(out.all_months[11], Month::December);
+    }
+}
+
+/// derived from tests/stdlib/date.catala_en: `Date.integer_to_month` fails, as
+/// in Catala, with the invalid date `|-1--1--1|` out of 1 to 12.
+mod stdlib_date_integer_to_month_error {
+    use super::*;
+    rustala! {
+      declaration scope T:
+        input i content integer
+        output m content Date.Month
+        output n content integer
+        output is_june content boolean
+
+      scope T:
+        definition m equals Date.integer_to_month of i
+        definition n equals Date.month_to_integer of m
+        definition is_june equals
+          match m with pattern
+          -- Date.Month.June: true
+          -- anything: false
+    }
+
+    #[test]
+    fn derived() {
+        let out = t(&TIn { i: 6.into() }).unwrap();
+        assert_eq!(out.n, 6.into());
+        assert!(out.is_june);
+        for i in [0, 13, -1] {
+            match t(&TIn { i: i.into() }).unwrap_err() {
+                Error::InvalidDate { year, month, day, .. } => {
+                    assert_eq!((year, month, day), ((-1).into(), (-1).into(), (-1).into()))
+                }
+                other => panic!("expected an invalid date, got {other:?}"),
+            }
+        }
+    }
+}
+
+/// tests/date/good/jour_de_la_semaine.catala_fr, in English: `Date.Day_of_week`
+/// is `Date.Jour_de_la_semaine` and `Date.day_of_week` is
+/// `Date.jour_de_la_semaine`.
+mod jour_de_la_semaine {
+    use super::*;
+    use rustala::runtime::stdlib::date::DayOfWeek;
+    rustala! {
+      declaration scope S:
+        output monday content Date.Day_of_week
+        output tuesday content Date.Day_of_week
+        output wednesday content Date.Day_of_week
+        output saturday content Date.Day_of_week
+        output sunday content Date.Day_of_week
+
+      scope S:
+        definition monday equals Date.day_of_week of |2026-03-23|
+        definition tuesday equals Date.day_of_week of |2026-03-24|
+        definition wednesday equals Date.day_of_week of |2026-03-25|
+        definition saturday equals Date.day_of_week of |2026-03-28|
+        definition sunday equals Date.day_of_week of |2026-03-29|
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn {}).unwrap();
+        assert_eq!(out.monday, DayOfWeek::Monday);
+        assert_eq!(out.tuesday, DayOfWeek::Tuesday);
+        assert_eq!(out.wednesday, DayOfWeek::Wednesday);
+        assert_eq!(out.saturday, DayOfWeek::Saturday);
+        assert_eq!(out.sunday, DayOfWeek::Sunday);
+        // Catala prints them by name.
+        assert_eq!(out.monday.to_string(), "Monday");
     }
 }
 

@@ -95,7 +95,7 @@ impl std::fmt::Display for Type {
             Type::Boolean => write!(f, "boolean"),
             Type::Date => write!(f, "date"),
             Type::Duration => write!(f, "duration"),
-            Type::Named(name) => write!(f, "{name}"),
+            Type::Named(name) => write!(f, "{}", crate::builtins::display_name(&name.to_string())),
             Type::List(t) => write!(f, "list of {t}"),
             Type::Tuple(types) if types.is_empty() => write!(f, "unit"),
             Type::Tuple(types) => {

@@ -33,7 +33,7 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload` and part of `tests/stdlib/date` and `tests/stdlib/list`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload`, `tests/stdlib/date` and part of `tests/stdlib/list`, ported (some of them) | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
@@ -97,7 +97,12 @@ construct for construct.
   `Date.is_young_enough_rounding_down` (and `_up`), `Duration.positive`,
   `Integer.sum`, `Decimal.sum`, `Money.sum`, `Duration.sum`, `List.sequence`,
   `List.reverse`, `List.remove_nth_element`, `List.remove_first_element`,
-  `List.remove_last_element`
+  `List.remove_last_element`, and the enumerations `Date.Month` and
+  `Date.Day_of_week` (Rust `rustala::runtime::stdlib::date::Month` and
+  `DayOfWeek`) with `Date.month_to_integer`, `Date.integer_to_month` and
+  `Date.day_of_week`. Their cases can be written `January` or
+  `Date.Month.January`; a program's own enumeration with a case of the same
+  name takes precedence over the standard library's
 - Lists: `[a; b; c]`, `l1 ++ l2`, `l contains e`, `number of l`,
   `exists x among l such that p`, `for all x among l we have p`,
   `map each x among l [such that p] to e`, `list of x among l such that p`,
@@ -231,8 +236,7 @@ operator, but the message names Rust types such as `BigInt`.
 Not supported yet: Catala's `--no-fail-on-assert` mode, `optional`
 (`Present`/`Absent`) and so `content of x among l such that p` and
 `List.nth_element` (and `first_element`, `last_element`), the standard library's
-`Date.Month` and `Date.Day_of_week` enumerations and the functions that use
-them (`Date.day_of_week`), its other modules (`MonthYear`, `Period`, ...)
+other modules (`MonthYear`, `Period`, ...)
 and other functions of `Integer`, `Decimal` and `Money`, polymorphic
 functions (`anything of type t`), and `<` on structures and enumerations.
 

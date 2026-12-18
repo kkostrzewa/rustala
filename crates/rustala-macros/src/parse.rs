@@ -169,6 +169,14 @@ fn parse_type(input: ParseStream) -> Result<Type> {
         return Ok(Type::List(Box::new(parse_type(input)?)));
     }
     let ident = name(input, "a type")?;
+    if crate::builtins::is_module(&ident.to_string()) && input.peek(Token![.]) {
+        input.parse::<Token![.]>()?;
+        let ty = name(input, "a type")?;
+        return match crate::builtins::enum_type(&ident.to_string(), &ty.to_string()) {
+            Some(internal) => Ok(Type::Named(Ident::new(&internal.to_string(), ty.span()))),
+            None => Err(syn::Error::new(ty.span(), format!("`{ident}.{ty}` is not a type of Catala's standard library that rustala supports"))),
+        };
+    }
     Ok(match ident.to_string().as_str() {
         "integer" => Type::Integer,
         "decimal" => Type::Decimal,
@@ -280,9 +288,27 @@ fn constructor_name(input: ParseStream) -> Result<Ident> {
     Ident::parse_any(input)
 }
 
-/// `Case` or `Enum.Case`.
+/// `Case`, `Enum.Case` or `Module.Enum.Case`.
 fn parse_constructor(input: ParseStream) -> Result<Constructor> {
     let first = constructor_name(input)?;
+    if crate::builtins::is_module(&first.to_string()) && input.peek(Token![.]) {
+        let fork = input.fork();
+        fork.parse::<Token![.]>()?;
+        if constructor_name(&fork).is_ok() && fork.peek(Token![.]) {
+            input.parse::<Token![.]>()?;
+            let enumeration: Ident = Ident::parse_any(input)?;
+            input.parse::<Token![.]>()?;
+            let case = constructor_name(input)?;
+            let Some(internal) = crate::builtins::enum_type(&first.to_string(), &enumeration.to_string()) else {
+                return Err(syn::Error::new(
+                    enumeration.span(),
+                    format!("`{first}.{enumeration}` is not an enumeration of Catala's standard library that rustala supports"),
+                ));
+            };
+            let internal = Ident::new(&internal.to_string(), enumeration.span());
+            return Ok(Constructor { enumeration: Some(internal), case });
+        }
+    }
     if input.peek(Token![.]) {
         let fork = input.fork();
         fork.parse::<Token![.]>()?;

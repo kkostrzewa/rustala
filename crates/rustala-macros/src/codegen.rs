@@ -60,7 +60,7 @@ fn rust_type(ty: &Type) -> TokenStream {
         Type::Boolean => quote!(bool),
         Type::Date => quote!(#rt::Date),
         Type::Duration => quote!(#rt::Duration),
-        Type::Named(name) => quote!(#name),
+        Type::Named(name) => crate::builtins::enum_path(&name.to_string()).unwrap_or_else(|| quote!(#name)),
         Type::Tuple(types) => {
             let types = types.iter().map(rust_type);
             quote!((#(#types),*))
@@ -238,7 +238,11 @@ pub fn generate(program: Program) -> Result<TokenStream> {
             }
         }
     }
-    let mut types = Types::new(&structs.iter().collect::<Vec<_>>(), &enumerations.iter().collect::<Vec<_>>())?;
+    let stdlib_enums = crate::builtins::enum_decls();
+    let mut types = Types::new(
+        &structs.iter().collect::<Vec<_>>(),
+        &enumerations.iter().chain(&stdlib_enums).collect::<Vec<_>>(),
+    )?;
     types.globals = topdefs.iter().map(|t| (t.name.to_string(), t.ty.clone())).collect();
     types.scope_outputs = decls
         .iter()
@@ -1353,7 +1357,7 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         }
         Expr::Constructor(c, content) => {
             let (decl, index) = cx.types.resolve(c)?;
-            let enumeration = &decl.name;
+            let enumeration = enums::path(decl);
             let (case, payload) = &decl.cases[index];
             let case = Ident::new(&case.to_string(), c.case.span());
             match (content, payload) {
