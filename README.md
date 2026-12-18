@@ -47,6 +47,7 @@ construct for construct.
 | `crates/rustala/tests/assertions.rs` | Assertions beyond Catala's tests | Passing |
 | `crates/rustala/tests/lists.rs` | Lists beyond Catala's tests | Passing |
 | `crates/rustala/tests/polymorphism.rs` | Polymorphic top-level definitions beyond Catala's tests | Passing |
+| `crates/rustala/tests/catala_attributes.rs` | Catala's `tests/attributes` and `tests/name_resolution/good/conflicts` | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
@@ -185,6 +186,9 @@ then by content.
 
 A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
 for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
+When a scope's function has the same name (a definition `assert` next to
+scope `Assert`), the definition's function is named with a trailing `_`
+(`assert_`).
 A polymorphic one is generic: `anything of type t` is a type parameter
 `t: Clone + 'static`, in the order the variables first appear in the
 parameters, then the result (a bare `anything` is named `anything_<n>`).
@@ -250,6 +254,11 @@ These follow Catala and are checked against Catala's own tests
   must be defined. `assertion e in body` checks `e` before evaluating `body`.
   Other attributes, and `#[error.message]` before a definition, are ignored,
   as Catala does (with a warning).
+- Attributes such as `#[test]`, `#[debug.print]` or `#[doc = "..."]` are
+  accepted, and ignored, wherever Catala takes them: before a declaration or
+  a scope block, a structure field, an enumeration case, a scope variable, a
+  definition, a type or any operand. `#[debug.print]` prints nothing.
+  `///` comments (Catala's `##`) document the declaration that follows.
 - A date is a day of the Gregorian calendar; a duration keeps its years,
   months and days apart (`1 month` is not `30 day`). `date + duration` adds
   years and months first, then days. If the years and months land on a day

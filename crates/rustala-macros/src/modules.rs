@@ -122,6 +122,7 @@ pub fn mangle_import(module: &Ident, items: Vec<Item>) -> Vec<Item> {
             }
             Item::TopDef(t) => {
                 rename(&mut t.name);
+                t.rust_name = t.name.clone();
                 map_named(&mut t.ty, &rename);
             }
             Item::ScopeBlock(_) => continue,

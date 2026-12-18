@@ -292,6 +292,14 @@ pub fn generate(mut program: Program) -> Result<TokenStream> {
             }
         }
     }
+    // A top-level definition named like a scope's function, such as `assert`
+    // next to scope `Assert`, gets another Rust name (Catala's backends
+    // rename too).
+    for t in &mut topdefs[..own_topdefs] {
+        if decls.iter().any(|d| snake_case(&d.name) == t.name) {
+            t.rust_name = format_ident!("{}_", t.name, span = t.name.span());
+        }
+    }
     check_no_type_vars(&structs, &enumerations, &decls)?;
     let stdlib_enums = crate::builtins::enum_decls();
     let stdlib_structs = crate::builtins::struct_decls();
@@ -363,16 +371,6 @@ pub fn generate(mut program: Program) -> Result<TokenStream> {
                 err.combine(Error::new(prev.span(), "first declared here"));
                 return Err(err);
             }
-        }
-    }
-    for t in &topdefs[..own_topdefs] {
-        if let Some(decl) = decls.iter().find(|d| snake_case(&d.name) == t.name) {
-            let mut err = Error::new(
-                t.name.span(),
-                format!("`{}` is also the name of the function that computes scope `{}`", t.name, decl.name),
-            );
-            err.combine(Error::new(decl.name.span(), "scope declared here"));
-            return Err(err);
         }
     }
     check_scope_cycles(&decls, &blocks)?;
@@ -464,7 +462,7 @@ fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globa
     // Top-level definitions have no rounding mode, as in Catala.
     let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding: None, pinned: Default::default() };
     let docs = docs_attr(&t.docs);
-    let name = &t.name;
+    let name = &t.rust_name;
     let body = expr(&t.body, &cx, &param_locals(&t.ty))?;
     let mut vars = Vec::new();
     t.ty.vars(&mut vars);
@@ -600,7 +598,7 @@ fn polymorphic_call(e: &Expr, unused: &Unused, cx: &Cx, locals: &[Local]) -> Opt
 /// function as a `Func`.
 fn global_value(t: &TopDef) -> TokenStream {
     let rt = rt();
-    let name = &t.name;
+    let name = &t.rust_name;
     match t.ty.as_function() {
         None => quote! {
             (match self::#name() {
@@ -686,6 +684,7 @@ fn structure(s: &StructDecl) -> TokenStream {
     quote! {
         #docs
         #[derive(Clone, Debug, PartialEq)]
+        #[allow(non_camel_case_types)]
         pub struct #name { #(#fields,)* }
     }
 }
@@ -1762,8 +1761,9 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let args = args.iter().map(|a| expr(a, cx, locals)).collect::<Result<Vec<_>>>()?;
             // A top-level function is called directly.
             if let Expr::Var(name) = function.as_ref() {
-                if cx.global(name, locals).is_some_and(|t| t.ty.as_function().is_some()) {
-                    let name = quote!(#name #pinned);
+                if let Some(t) = cx.global(name, locals).filter(|t| t.ty.as_function().is_some()) {
+                    let rust_name = &t.rust_name;
+                    let name = quote!(#rust_name #pinned);
                     if args.len() == 1 && arity > 1 {
                         let tuple = &args[0];
                         let names: Vec<Ident> = (0..arity).map(|i| format_ident!("arg{i}", span = proc_macro2::Span::mixed_site())).collect();
