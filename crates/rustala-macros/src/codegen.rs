@@ -656,6 +656,14 @@ impl Node<'_> {
             Node::Sub(s, _) => &s.name,
         }
     }
+
+    /// The name in messages.
+    fn label(&self) -> String {
+        match self {
+            Node::Var(v) => v.display(),
+            Node::Sub(s, _) => s.name.to_string(),
+        }
+    }
 }
 
 fn scope(
@@ -684,7 +692,8 @@ fn scope(
                     let Some((_, callee)) = subs.get(&sub.to_string()) else {
                         return Err(Error::new(sub.span(), format!("scope `{}` has no sub-scope `{sub}`", decl.name)));
                     };
-                    let Some(var) = callee.vars.iter().find(|v| v.name == def.variable) else {
+                    let var = callee.settable(&def.variable).or_else(|| callee.vars.iter().find(|v| *v.field() == def.variable));
+                    let Some(var) = var else {
                         return Err(Error::new(
                             def.variable.span(),
                             format!("scope `{}` has no variable `{}`", callee.name, def.variable),
@@ -695,7 +704,7 @@ fn scope(
                             def.variable.span(),
                             "Invalid assignment to a subscope variable that is not tagged as input or context.",
                         );
-                        err.combine(Error::new(var.name.span(), format!("`{}` is declared here", var.name)));
+                        err.combine(Error::new(var.name.span(), format!("`{}` is declared here", var.field())));
                         return Err(err);
                     }
                     var
@@ -710,7 +719,7 @@ fn scope(
                     if var.kind == VarKind::Input {
                         return Err(Error::new(
                             def.variable.span(),
-                            format!("`{}` is an input of scope `{}` and cannot be defined inside it", def.variable, decl.name),
+                            format!("`{}` is an input of scope `{}` and cannot be defined inside it", var.display(), decl.name),
                         ));
                     }
                     var
@@ -730,15 +739,15 @@ fn scope(
     // Every input a sub-scope requires has a definition.
     for (sub, callee) in subs.values() {
         for var in callee.vars.iter().filter(|v| v.is_required()) {
-            if !by_sub.get(&sub.name.to_string()).is_some_and(|defs| defs.contains_key(&var.name.to_string())) {
+            if !by_sub.get(&sub.name.to_string()).is_some_and(|defs| defs.contains_key(&var.field().to_string())) {
                 let mut err = Error::new(
                     sub.name.span(),
                     format!(
                         "This subscope variable is a mandatory input but no definition was provided: `definition {}.{} equals ...`",
-                        sub.name, var.name
+                        sub.name, var.field()
                     ),
                 );
-                err.combine(Error::new(var.name.span(), format!("input `{}` of scope `{}` is declared here", var.name, callee.name)));
+                err.combine(Error::new(var.name.span(), format!("input `{}` of scope `{}` is declared here", var.field(), callee.name)));
                 return Err(err);
             }
         }
@@ -777,7 +786,7 @@ fn scope(
                     var.name.span(),
                     format!(
                         "`{}` is declared in scope `{}` but never defined, so computing the scope would always fail",
-                        var.name, decl.name
+                        var.display(), decl.name
                     ),
                 ));
             }
@@ -841,7 +850,7 @@ fn scope(
     let out_name = format_ident!("{}Out", decl.name);
     let fn_name = snake_case(&decl.name);
     let in_fields = decl.vars.iter().filter(|v| v.is_settable()).map(|v| {
-        let name = &v.name;
+        let name = v.field();
         let ty = in_type(v);
         quote!(pub #name: #ty)
     });
@@ -850,7 +859,7 @@ fn scope(
         .iter()
         .filter(|v| v.is_output())
         .map(|v| {
-            let name = &v.name;
+            let name = v.field();
             let ty = rust_type(&v.ty);
             quote!(pub #name: #ty)
         })
@@ -862,8 +871,9 @@ fn scope(
     }));
     let input_bindings = decl.vars.iter().filter(|v| v.kind == VarKind::Input).map(|v| {
         let name = &v.name;
+        let field = v.field();
         let ty = rust_type(&v.ty);
-        quote!(let #name: &#ty = &input.#name;)
+        quote!(let #name: &#ty = &input.#field;)
     });
     let mut computations = Vec::new();
     for node in &order {
@@ -875,14 +885,16 @@ fn scope(
             }
         };
         let name = &var.name;
-        let name_str = name.to_string();
+        let field = var.field();
+        let key = name.to_string();
+        let name_str = var.display();
         let ty = rust_type(&var.ty);
         if var.ty.as_function().is_some() {
-            let value = function_value(var, by_var.get(&name_str).map(|d| d.as_slice()), &cx)?;
+            let value = function_value(var, by_var.get(&key).map(|d| d.as_slice()), &cx)?;
             computations.push(quote! { let #name: #ty = #value; });
             continue;
         }
-        let defined = match by_var.get(&name_str) {
+        let defined = match by_var.get(&key) {
             Some(defs) => {
                 let mut tree = definition_tree(&name_str, defs, &cx, &[])?;
                 if var.condition {
@@ -894,7 +906,7 @@ fn scope(
             None => quote!(return ::core::result::Result::Err(#rt::Error::NoDefinitionApplies { variable: #name_str })),
         };
         let value = if var.context {
-            quote!(match &input.#name {
+            quote!(match &input.#field {
                 ::core::option::Option::Some(value) => value.clone(),
                 ::core::option::Option::None => #defined,
             })
@@ -909,11 +921,12 @@ fn scope(
         .filter(|v| v.is_output())
         .map(|v| {
             let name = &v.name;
+            let field = v.field();
             // Inputs are bound by reference.
             if v.kind == VarKind::Input {
-                quote!(#name: #name.clone())
+                quote!(#field: #name.clone())
             } else {
-                quote!(#name)
+                quote!(#field: #name)
             }
         })
         .collect();
@@ -940,7 +953,7 @@ fn scope(
     let alias_doc = format!(" The result of scope `{}`, as Catala names its type.", decl.name);
     let scope_name = &decl.name;
     let out_equal = if comparable(&Type::Named(decl.name.clone()), types, &mut Vec::new()) {
-        let fields = decl.vars.iter().filter(|v| v.is_output()).map(|v| &v.name).chain(decl.subscopes.iter().filter(|s| s.output).map(|s| &s.name));
+        let fields = decl.vars.iter().filter(|v| v.is_output()).map(|v| v.field()).chain(decl.subscopes.iter().filter(|s| s.output).map(|s| &s.name));
         quote! {
             impl #rt::ops::Equal for #out_name {
                 fn equal(&self, other: &Self, site: #rt::ops::Site) -> ::core::result::Result<bool, #rt::Error> {
@@ -1002,8 +1015,8 @@ fn scope_rounding(blocks: &[&ScopeBlock]) -> Result<Option<Rounding>> {
 /// definitions applies.
 fn function_value(var: &ScopeVar, defs: Option<&[Located]>, cx: &Cx) -> Result<TokenStream> {
     let rt = rt();
-    let name = &var.name;
-    let name_str = name.to_string();
+    let field = var.field();
+    let name_str = var.display();
     let (params, result) = var.ty.as_function().unwrap();
     let names: Vec<Ident> = params.iter().map(|(n, _)| n.clone()).collect();
     let (pattern, argument) = param_pattern(&names);
@@ -1023,7 +1036,7 @@ fn function_value(var: &ScopeVar, defs: Option<&[Located]>, cx: &Cx) -> Result<T
     let captures = defs.map(|d| captures(d, cx)).unwrap_or_default();
     let (overridden, ask_caller) = if var.context {
         (
-            quote!(let caller = input.#name.clone();),
+            quote!(let caller = input.#field.clone();),
             quote! {
                 if let ::core::option::Option::Some(caller) = &caller {
                     if let ::core::option::Option::Some(value) = caller.call(#argument)? {
@@ -1051,9 +1064,9 @@ fn subscope_call(sub: &SubScope, callee: &ScopeDecl, defs: Option<&BTreeMap<Stri
     let rt = rt();
     let mut fields = Vec::new();
     for var in callee.vars.iter().filter(|v| v.is_settable()) {
-        let name = &var.name;
-        let qualified = format!("{}.{}", sub.name, var.name);
-        let value = match defs.and_then(|d| d.get(&var.name.to_string())) {
+        let name = var.field();
+        let qualified = format!("{}.{}", sub.name, name);
+        let value = match defs.and_then(|d| d.get(&name.to_string())) {
             None if var.context => quote!(::core::option::Option::None),
             // Required inputs were checked above: this is an input condition.
             None if var.ty.as_function().is_some() => quote!(#rt::Func::new(|_| ::core::result::Result::Ok(false))),
@@ -1119,7 +1132,7 @@ fn evaluation_order<'a>(decl: &ScopeDecl, computed: Vec<Node<'a>>, deps: &HashMa
         match ready {
             Some(i) => order.push(remaining.remove(i)),
             None => {
-                let names: Vec<String> = remaining.iter().map(|n| format!("`{}`", n.name())).collect();
+                let names: Vec<String> = remaining.iter().map(|n| format!("`{}`", n.label())).collect();
                 return Err(Error::new(
                     remaining[0].name().span(),
                     format!("in scope `{}`, these variables depend on each other in a cycle: {}", decl.name, names.join(", ")),
@@ -1346,6 +1359,8 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             }
         }
         Expr::Var(_) => unreachable!(),
+        // Lowered by `states::lower`.
+        Expr::State(..) => unreachable!(),
         Expr::Field(base, field) => {
             if let Expr::ScopeCall(scope, ..) = base.as_ref() {
                 if let Some(callee) = cx.scopes.get(&scope.to_string()) {
@@ -1866,25 +1881,25 @@ fn scope_call(scope: &Ident, args: &[(Ident, Expr)], span: proc_macro2::Span, cx
         err
     };
     for (name, _) in args {
-        if !callee.vars.iter().any(|v| v.name == *name) {
+        if !callee.vars.iter().any(|v| v.field() == name) {
             return Err(no_input(name));
         }
     }
     for var in callee.vars.iter().filter(|v| v.is_required()) {
-        if !args.iter().any(|(name, _)| *name == var.name) {
-            let mut err = Error::new(span, format!("Definition of input variable '{}' missing in this scope call", var.name));
+        if !args.iter().any(|(name, _)| name == var.field()) {
+            let mut err = Error::new(span, format!("Definition of input variable '{}' missing in this scope call", var.field()));
             err.combine(Error::new(var.name.span(), "Declaration of the missing input variable"));
             return Err(err);
         }
     }
     for (name, _) in args {
-        if !callee.vars.iter().any(|v| v.name == *name && v.is_settable()) {
+        if callee.settable(name).is_none() {
             return Err(no_input(name));
         }
     }
     let mut fields = Vec::new();
     for var in callee.vars.iter().filter(|v| v.is_settable()) {
-        let name = &var.name;
+        let name = var.field();
         let value = match args.iter().find(|(arg, _)| arg == name) {
             Some((_, e)) => {
                 let e = expr(e, cx, locals)?;
