@@ -1,0 +1,5 @@
+error: There is an error in this date: the month number is bigger than 12.
+ --> tests/compile_fail/date_literal_month.rs:7:25
+  |
+7 |     definition d equals |2023-13-01|
+  |                         ^

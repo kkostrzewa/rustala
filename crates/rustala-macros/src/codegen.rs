@@ -20,9 +20,22 @@ struct Cx<'a> {
     subs: &'a HashMap<String, (&'a SubScope, &'a ScopeDecl)>,
     /// The program's top-level definitions.
     globals: &'a HashMap<String, &'a TopDef>,
+    /// The scope's `date round up` or `date round down`, if any.
+    rounding: Option<Rounding>,
 }
 
 impl Cx<'_> {
+    /// Where an operator is written, and how dates round there.
+    fn site(&self, span: proc_macro2::Span) -> TokenStream {
+        let rt = rt();
+        let rounding = match self.rounding {
+            Some(Rounding::Up) => quote!(Up),
+            Some(Rounding::Down) => quote!(Down),
+            None => quote!(Abort),
+        };
+        quote_spanned!(span=> #rt::ops::Site::new(#rt::Rounding::#rounding, file!(), line!()))
+    }
+
     /// The top-level definition `name` refers to, unless a local or a
     /// variable or sub-scope of the scope has that name.
     fn global(&self, name: &Ident, locals: &[Local]) -> Option<&TopDef> {
@@ -45,6 +58,8 @@ fn rust_type(ty: &Type) -> TokenStream {
         Type::Decimal => quote!(#rt::Decimal),
         Type::Money => quote!(#rt::Money),
         Type::Boolean => quote!(bool),
+        Type::Date => quote!(#rt::Date),
+        Type::Duration => quote!(#rt::Duration),
         Type::Named(name) => quote!(#name),
         Type::Tuple(types) => {
             let types = types.iter().map(rust_type);
@@ -221,12 +236,22 @@ pub fn generate(program: Program) -> Result<TokenStream> {
     }
     let mut types = Types::new(&structs.iter().collect::<Vec<_>>(), &enumerations.iter().collect::<Vec<_>>())?;
     types.globals = topdefs.iter().map(|t| (t.name.to_string(), t.ty.clone())).collect();
+    types.scope_outputs = decls
+        .iter()
+        .map(|d| {
+            let vars = d.vars.iter().filter(|v| v.is_output()).map(|v| v.ty.clone());
+            let subs = d.subscopes.iter().filter(|s| s.output).map(|s| Type::Named(s.scope.clone()));
+            (d.name.to_string(), vars.chain(subs).collect())
+        })
+        .collect();
     let globals: HashMap<String, &TopDef> = topdefs.iter().map(|t| (t.name.to_string(), t)).collect();
     for s in &structs {
         out.extend(structure(s));
+        out.extend(struct_equal(s, &types));
     }
     for e in &enumerations {
         out.extend(enums::enumeration(e, rust_type, docs_attr(&e.docs)));
+        out.extend(enum_equal(e, &types));
     }
     for block in &blocks {
         if !decls.iter().any(|d| d.name == block.name) {
@@ -336,7 +361,8 @@ fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globa
     }
     let vars = HashMap::new();
     let subs = HashMap::new();
-    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals };
+    // Top-level definitions have no rounding mode, as in Catala.
+    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding: None };
     let docs = docs_attr(&t.docs);
     let name = &t.name;
     let body = expr(&t.body, &cx, &param_locals(&t.ty))?;
@@ -448,6 +474,86 @@ fn structure(s: &StructDecl) -> TokenStream {
     }
 }
 
+/// Whether Catala's `=` applies to values of this type: anything but
+/// functions, and structures, enumerations and tuples that hold none.
+fn comparable(ty: &Type, types: &Types, seen: &mut Vec<String>) -> bool {
+    match ty {
+        Type::Function(..) => false,
+        Type::Tuple(items) => items.iter().all(|t| comparable(t, types, seen)),
+        Type::Named(name) => {
+            let key = name.to_string();
+            if seen.contains(&key) {
+                return true;
+            }
+            seen.push(key.clone());
+            if let Some(s) = types.structs.get(&key) {
+                s.fields.iter().all(|(_, t)| comparable(t, types, seen))
+            } else if let Some(e) = types.enums.get(&key) {
+                e.cases.iter().all(|(_, t)| t.as_ref().is_none_or(|t| comparable(t, types, seen)))
+            } else {
+                types.scope_outputs.get(&key).is_some_and(|outputs| outputs.iter().all(|t| comparable(t, types, seen)))
+            }
+        }
+        _ => true,
+    }
+}
+
+/// Catala's `=` on a structure: field by field.
+fn struct_equal(s: &StructDecl, types: &Types) -> TokenStream {
+    if !comparable(&Type::Named(s.name.clone()), types, &mut Vec::new()) {
+        return TokenStream::new();
+    }
+    let rt = rt();
+    let name = &s.name;
+    let fields = s.fields.iter().map(|(f, _)| f);
+    quote! {
+        impl #rt::ops::Equal for #name {
+            fn equal(&self, other: &Self, site: #rt::ops::Site) -> ::core::result::Result<bool, #rt::Error> {
+                #(if !#rt::ops::Equal::equal(&self.#fields, &other.#fields, site)? {
+                    return ::core::result::Result::Ok(false);
+                })*
+                ::core::result::Result::Ok(true)
+            }
+        }
+    }
+}
+
+/// Catala's `=` on an enumeration: the same case, with equal contents.
+fn enum_equal(e: &EnumDecl, types: &Types) -> TokenStream {
+    if !comparable(&Type::Named(e.name.clone()), types, &mut Vec::new()) {
+        return TokenStream::new();
+    }
+    let rt = rt();
+    let name = &e.name;
+    let arms = e.cases.iter().map(|(case, content)| match content {
+        Some(_) => quote!((#name::#case(a), #name::#case(b)) => #rt::ops::Equal::equal(a, b, site)),
+        None => quote!((#name::#case, #name::#case) => ::core::result::Result::Ok(true)),
+    });
+    quote! {
+        impl #rt::ops::Equal for #name {
+            #[allow(unreachable_patterns)]
+            fn equal(&self, other: &Self, site: #rt::ops::Site) -> ::core::result::Result<bool, #rt::Error> {
+                match (self, other) {
+                    #(#arms,)*
+                    _ => ::core::result::Result::Ok(false),
+                }
+            }
+        }
+    }
+}
+
+/// `match call { Ok(v) => v, Err(e) => return Err(e) }`. Not `?`: when the
+/// call is a whole consequence, `Ok(call?)` trips clippy's
+/// `needless_question_mark` in the user's crate.
+fn fallible(call: TokenStream, span: proc_macro2::Span) -> TokenStream {
+    quote_spanned! {span=>
+        (match #call {
+            ::core::result::Result::Ok(value) => value,
+            ::core::result::Result::Err(e) => return ::core::result::Result::Err(e),
+        })
+    }
+}
+
 /// One definition, with the law text of the block it was written in.
 struct Located<'a> {
     def: &'a Def,
@@ -490,7 +596,8 @@ fn scope(
     let vars: HashMap<String, &ScopeVar> = decl.vars.iter().map(|v| (v.name.to_string(), v)).collect();
     let subs: HashMap<String, (&SubScope, &ScopeDecl)> =
         decl.subscopes.iter().map(|s| (s.name.to_string(), (s, scopes[&s.scope.to_string()]))).collect();
-    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals };
+    let rounding = scope_rounding(blocks)?;
+    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals, rounding };
 
     // Definitions grouped by variable, in source order. Inputs of a
     // sub-scope `s` are grouped under `s.x`.
@@ -750,6 +857,21 @@ fn scope(
     let out_doc = format!(" Outputs of scope `{}`.", decl.name);
     let alias_doc = format!(" The result of scope `{}`, as Catala names its type.", decl.name);
     let scope_name = &decl.name;
+    let out_equal = if comparable(&Type::Named(decl.name.clone()), types, &mut Vec::new()) {
+        let fields = decl.vars.iter().filter(|v| v.is_output()).map(|v| &v.name).chain(decl.subscopes.iter().filter(|s| s.output).map(|s| &s.name));
+        quote! {
+            impl #rt::ops::Equal for #out_name {
+                fn equal(&self, other: &Self, site: #rt::ops::Site) -> ::core::result::Result<bool, #rt::Error> {
+                    #(if !#rt::ops::Equal::equal(&self.#fields, &other.#fields, site)? {
+                        return ::core::result::Result::Ok(false);
+                    })*
+                    ::core::result::Result::Ok(true)
+                }
+            }
+        }
+    } else {
+        TokenStream::new()
+    };
 
     Ok(quote! {
         #[doc = #in_doc]
@@ -763,6 +885,8 @@ fn scope(
         #[doc = #alias_doc]
         pub type #scope_name = #out_name;
 
+        #out_equal
+
         #fn_docs
         #[allow(unused_variables, unreachable_code, unreachable_patterns, non_snake_case, clippy::redundant_clone, clippy::diverging_sub_expression, clippy::disallowed_names)]
         pub fn #fn_name(input: &#in_name) -> ::core::result::Result<#out_name, #rt::Error> {
@@ -771,6 +895,19 @@ fn scope(
             ::core::result::Result::Ok(#out_name { #(#outputs,)* })
         }
     })
+}
+
+/// The scope's rounding mode for dates: at most one `date round ...` across
+/// all its blocks, as Catala requires.
+fn scope_rounding(blocks: &[&ScopeBlock]) -> Result<Option<Rounding>> {
+    let mut all = blocks.iter().flat_map(|b| b.rounding.iter());
+    let first = all.next();
+    if let (Some((_, first)), Some((_, second))) = (first, all.next()) {
+        let mut err = Error::new(*first, "You cannot set multiple date rounding modes.");
+        err.combine(Error::new(*second, "another rounding mode is set here"));
+        return Err(err);
+    }
+    Ok(first.map(|(mode, _)| *mode))
 }
 
 /// A function variable of the scope: a closure that evaluates the variable's
@@ -1081,6 +1218,17 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::Percent(text, span) => quote_spanned!(*span=> #rt::lit::percent(#text)),
         Expr::Money(cents, span) => quote_spanned!(*span=> #rt::lit::money_cents(#cents)),
         Expr::Bool(b, span) => quote_spanned!(*span=> #b),
+        Expr::Date(year, month, day, span) => {
+            let (year, month, day) = (year.to_string(), month.to_string(), day.to_string());
+            quote_spanned!(*span=> #rt::lit::date(#year, #month, #day))
+        }
+        Expr::Duration([years, months, days], span) => quote_spanned!(*span=> #rt::lit::duration(#years, #months, #days)),
+        Expr::Builtin(module, function) => {
+            return Err(Error::new(
+                function.span(),
+                format!("`{module}.{function}` is a function: call it with `{module}.{function} of ...`"),
+            ))
+        }
         Expr::Var(_) | Expr::Field(..) if path(e).is_some() && cx.global(path(e).unwrap().0, locals).is_some() => {
             let (root, fields) = path(e).unwrap();
             let value = global_value(cx.global(root, locals).unwrap());
@@ -1139,27 +1287,25 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::Binary(op, a, b, span) => {
             let a = expr(a, cx, locals)?;
             let b = expr(b, cx, locals)?;
-            match op {
-                BinOp::Add => quote_spanned!(*span=> (&(#a) + &(#b))),
-                BinOp::Sub => quote_spanned!(*span=> (&(#a) - &(#b))),
-                BinOp::Mul => quote_spanned!(*span=> (&(#a) * &(#b))),
-                // Not `?`: when the division is a whole consequence, `Ok(div(..)?)`
-                // trips clippy's `needless_question_mark` in the user's crate.
-                BinOp::Div => quote_spanned! {*span=>
-                    match #rt::ops::div(&(#a), &(#b), file!(), line!()) {
-                        ::core::result::Result::Ok(q) => q,
-                        ::core::result::Result::Err(e) => return ::core::result::Result::Err(e),
-                    }
-                },
-                BinOp::Eq => quote_spanned!(*span=> ((#a) == (#b))),
-                BinOp::Ne => quote_spanned!(*span=> ((#a) != (#b))),
-                BinOp::Lt => quote_spanned!(*span=> ((#a) < (#b))),
-                BinOp::Le => quote_spanned!(*span=> ((#a) <= (#b))),
-                BinOp::Gt => quote_spanned!(*span=> ((#a) > (#b))),
-                BinOp::Ge => quote_spanned!(*span=> ((#a) >= (#b))),
-                BinOp::And => quote_spanned!(*span=> ((#a) && (#b))),
-                BinOp::Or => quote_spanned!(*span=> ((#a) || (#b))),
-            }
+            let function = match op {
+                BinOp::And => return Ok(quote_spanned!(*span=> ((#a) && (#b)))),
+                BinOp::Or => return Ok(quote_spanned!(*span=> ((#a) || (#b)))),
+                BinOp::Add => quote!(add),
+                BinOp::Sub => quote!(sub),
+                BinOp::Mul => quote!(mul),
+                BinOp::Div => quote!(div),
+                BinOp::Eq => quote!(eq),
+                BinOp::Ne => quote!(ne),
+                BinOp::Lt => quote!(lt),
+                BinOp::Le => quote!(le),
+                BinOp::Gt => quote!(gt),
+                BinOp::Ge => quote!(ge),
+            };
+            let site = cx.site(*span);
+            // Every token spanned at the operator, so that a type error
+            // points at it alone.
+            let function = quote_spanned!(*span=> ::rustala::runtime::ops::#function);
+            fallible(quote_spanned!(*span=> #function(&(#a), &(#b), #site)), *span)
         }
         Expr::If(c, a, b) => {
             let c = expr(c, cx, locals)?;
@@ -1237,6 +1383,10 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             let patterns = alternatives.iter().map(|a| a.tokens());
             quote!((match #scrutinee { #(#patterns)|* => #then, _ => false }))
         }
+        Expr::Call(function, args, span) if matches!(function.as_ref(), Expr::Builtin(..)) => {
+            let Expr::Builtin(module, name) = function.as_ref() else { unreachable!() };
+            builtin_call(module, name, args, *span, cx, locals)?
+        }
         Expr::Call(function, args, span) => {
             if let Some(ty) = cx.types.static_type(function, cx.vars, locals) {
                 let Some((params, _)) = ty.as_function() else {
@@ -1279,6 +1429,29 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             return ::core::result::Result::Err(#rt::Error::Impossible { file: file!(), line: line!() })
         },
     })
+}
+
+/// `Date.get_year of d`: a call to the runtime's `stdlib::date::get_year`.
+/// Like Catala, a function of several parameters may be given one tuple.
+fn builtin_call(module: &Ident, name: &Ident, args: &[Expr], span: proc_macro2::Span, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
+    let rt = rt();
+    let Some((params, _)) = crate::builtins::signature(&module.to_string(), &name.to_string()) else {
+        return Err(Error::new(name.span(), format!("`{module}.{name}` is not a function of Catala's standard library that rustala supports")));
+    };
+    let path_module = Ident::new(&module.to_string().to_lowercase(), module.span());
+    let function = quote_spanned!(name.span()=> #rt::stdlib::#path_module::#name);
+    let site = cx.site(span);
+    if args.len() == params.len() {
+        let args = args.iter().map(|a| expr(a, cx, locals)).collect::<Result<Vec<_>>>()?;
+        return Ok(fallible(quote_spanned!(span=> #function(#(&(#args),)* #site)), span));
+    }
+    if args.len() == 1 && params.len() > 1 {
+        let tuple = expr(&args[0], cx, locals)?;
+        let names: Vec<Ident> = (0..params.len()).map(|i| format_ident!("arg{i}")).collect();
+        let call = fallible(quote_spanned!(span=> #function(#(&#names,)* #site)), span);
+        return Ok(quote!({ let (#(#names),*) = #tuple; #call }));
+    }
+    Err(Error::new(span, format!("`{module}.{name}` takes {} argument(s) but is given {}", params.len(), args.len())))
 }
 
 /// Callers can read only a scope's outputs.

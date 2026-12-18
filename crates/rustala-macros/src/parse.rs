@@ -17,7 +17,7 @@ const KEYWORDS: &[&str] = &[
     "declaration", "structure", "scope", "data", "content", "input", "internal", "output", "context",
     "label", "exception", "definition", "rule", "under", "condition", "consequence", "equals", "fulfilled",
     "if", "then", "else", "and", "or", "not", "true", "false", "enumeration", "match", "with", "pattern",
-    "anything", "impossible", "let", "in", "of", "depends",
+    "anything", "impossible", "let", "in", "of", "depends", "year", "month", "day",
 ];
 
 fn peek_kw(input: ParseStream, kw: &str) -> bool {
@@ -146,9 +146,8 @@ fn parse_type(input: ParseStream) -> Result<Type> {
         "decimal" => Type::Decimal,
         "money" => Type::Money,
         "boolean" => Type::Boolean,
-        "date" | "duration" => {
-            return Err(syn::Error::new(ident.span(), "dates and durations are not supported yet"))
-        }
+        "date" => Type::Date,
+        "duration" => Type::Duration,
         _ => Type::Named(ident),
     })
 }
@@ -396,13 +395,30 @@ fn parse_scope_block(input: ParseStream, docs: Vec<String>) -> Result<ScopeBlock
     let name = name(input, "a scope name")?;
     input.parse::<Token![:]>()?;
     let mut definitions = Vec::new();
-    while ["label", "exception", "definition", "rule"].iter().any(|k| peek_kw(input, k)) {
-        definitions.push(parse_def(input)?);
+    let mut rounding = Vec::new();
+    loop {
+        if ["label", "exception", "definition", "rule"].iter().any(|k| peek_kw(input, k)) {
+            definitions.push(parse_def(input)?);
+        } else if peek_kw(input, "date") {
+            let span = kw(input, "date")?;
+            let round = kw(input, "round")?;
+            let mode = if peek_kw(input, "up") {
+                Rounding::Up
+            } else if peek_kw(input, "down") {
+                Rounding::Down
+            } else {
+                return Err(input.error("Expected the form 'date round up' or 'date round down'"));
+            };
+            let last = Ident::parse_any(input)?.span();
+            rounding.push((mode, span.join(round).and_then(|s| s.join(last)).unwrap_or(span)));
+        } else {
+            break;
+        }
     }
     if peek_kw(input, "assertion") {
         return Err(input.error("`assertion` is not supported yet"));
     }
-    Ok(ScopeBlock { docs, name, definitions })
+    Ok(ScopeBlock { docs, name, definitions, rounding })
 }
 
 fn parse_def(input: ParseStream) -> Result<Def> {
@@ -707,6 +723,21 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
             return Ok(Expr::DecimalOf(Box::new(parse_unary(input)?), span));
         }
     }
+    if input.peek(Token![|]) && !input.peek(Token![||]) {
+        return parse_date(input);
+    }
+    // `Date.get_year`: a function of the standard library.
+    if input.cursor().ident().is_some_and(|(i, _)| crate::builtins::is_module(&i.to_string())) && input.peek2(Token![.]) {
+        let fork = input.fork();
+        let module = Ident::parse_any(&fork)?;
+        fork.parse::<Token![.]>()?;
+        if fork.cursor().ident().is_some_and(|(i, _)| !is_uident(&i)) {
+            input.parse::<Ident>()?;
+            input.parse::<Token![.]>()?;
+            let function = Ident::parse_any(input)?;
+            return Ok(Expr::Builtin(module, function));
+        }
+    }
     if peek_uident(input) && input.peek2(syn::token::Brace) {
         let name = Ident::parse_any(input)?;
         return Ok(Expr::StructLit(name, parse_fields(input)?));
@@ -730,6 +761,16 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
             input.parse::<Token![%]>()?;
             return Ok(Expr::Percent(text, span));
         }
+        if let Some(unit) = ["year", "month", "day"].into_iter().position(|u| peek_kw(input, u)) {
+            let unit_span = Ident::parse_any(input)?.span();
+            let span = span.join(unit_span).unwrap_or(span);
+            if text.contains('.') {
+                return Err(syn::Error::new(span, "Impossible to specify decimal amounts of days, months or years."));
+            }
+            let mut amounts = [String::from("0"), String::from("0"), String::from("0")];
+            amounts[unit] = text;
+            return Ok(Expr::Duration(amounts, span));
+        }
         return Ok(if text.contains('.') { Expr::Decimal(text, span) } else { Expr::Integer(text, span) });
     }
     if peek_kw(input, "true") {
@@ -742,6 +783,45 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
         return Ok(Expr::Var(name(input, "an expression")?));
     }
     Err(input.error("expected an expression"))
+}
+
+/// `|2019-01-31|`. Rust reads it as `|`, `2019`, `-`, `01`, `-`, `31`, `|`.
+fn parse_date(input: ParseStream) -> Result<Expr> {
+    let start = input.parse::<Token![|]>()?.span;
+    let mut parts = Vec::new();
+    for i in 0..3 {
+        if i > 0 {
+            input.parse::<Token![-]>().map_err(|_| input.error("expected a date such as |2019-01-31|"))?;
+        }
+        let lit = input.parse::<LitInt>().map_err(|_| input.error("expected a date such as |2019-01-31|"))?;
+        if !lit.suffix().is_empty() || !lit.to_string().chars().all(|c| c.is_ascii_digit()) {
+            return Err(syn::Error::new(lit.span(), "expected a date such as |2019-01-31|"));
+        }
+        parts.push(lit.base10_parse::<i64>().map_err(|_| syn::Error::new(lit.span(), "this year is too large"))?);
+    }
+    let end = input.parse::<Token![|]>()?.span;
+    let span = start.join(end).unwrap_or(start);
+    let (year, month, day) = (parts[0], parts[1], parts[2]);
+    if month > 12 {
+        return Err(syn::Error::new(span, "There is an error in this date: the month number is bigger than 12."));
+    }
+    if day > 31 {
+        return Err(syn::Error::new(span, "There is an error in this date: the day number is bigger than 31."));
+    }
+    let valid = (1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month);
+    if !valid {
+        return Err(syn::Error::new(span, "There is an error in this date, it does not correspond to a correct calendar day."));
+    }
+    Ok(Expr::Date(year, month as u8, day as u8, span))
+}
+
+fn days_in_month(year: i64, month: i64) -> i64 {
+    match month {
+        2 if year % 400 == 0 || (year % 4 == 0 && year % 100 != 0) => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
 }
 
 /// `{ -- field: e -- field: e }`.

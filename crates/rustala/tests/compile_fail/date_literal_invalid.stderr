@@ -1,0 +1,5 @@
+error: There is an error in this date, it does not correspond to a correct calendar day.
+ --> tests/compile_fail/date_literal_invalid.rs:8:25
+  |
+8 |     definition d equals |2023-02-29|
+  |                         ^

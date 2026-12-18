@@ -1,7 +1,5 @@
-//! Catala's value types: `integer`, `decimal` and `money`.
-//!
-//! Dates and durations are not implemented yet. Catala's month arithmetic has
-//! explicit rounding modes; copy them from the Catala reference, not from here.
+//! Catala's value types: `integer`, `decimal` and `money`. Dates and
+//! durations are in [`crate::dates`].
 
 use std::fmt;
 use std::ops::{Add, Div, Mul, Neg, Sub};
@@ -133,9 +131,8 @@ impl Neg for &Money {
     }
 }
 
-/// `money * decimal`, rounded to the cent, halves away from zero.
-///
-/// TODO: check this rounding rule against the Catala reference before relying on it.
+/// `money * decimal`, rounded to the cent, halves away from zero, as
+/// Catala's runtime does (`round` in `runtimes/ocaml/catala_runtime.ml`).
 impl Mul<&Decimal> for &Money {
     type Output = Money;
     fn mul(self, rhs: &Decimal) -> Money {

@@ -1,0 +1,5 @@
+error: `Date.day_of_week` is not a function of Catala's standard library that rustala supports
+ --> tests/compile_fail/builtin_unknown.rs:8:30
+  |
+8 |     definition d equals Date.day_of_week of |2024-01-01|
+  |                              ^^^^^^^^^^^

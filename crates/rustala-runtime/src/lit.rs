@@ -27,3 +27,15 @@ pub fn percent(text: &str) -> Decimal {
 pub fn money_cents(cents: &str) -> Money {
     Money::from_cents(integer(cents))
 }
+
+/// `|2019-01-31|`, already checked by the macro.
+pub fn date(year: &str, month: &str, day: &str) -> crate::Date {
+    let parse = |s: &str| s.parse::<i64>().expect("rustala: bad date literal");
+    crate::Date::new(parse(year), parse(month) as u8, parse(day) as u8).expect("rustala: bad date literal")
+}
+
+/// `3 year`, `3 month`, `3 day`.
+pub fn duration(years: &str, months: &str, days: &str) -> crate::Duration {
+    let parse = |s: &str| s.parse::<i64>().expect("rustala: duration literal out of range");
+    crate::Duration::new(parse(years), parse(months), parse(days))
+}

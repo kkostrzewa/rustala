@@ -9,13 +9,15 @@
 //! percent, money and boolean literals; enumerations and `match`; and
 //! scope calls, through sub-scopes or `output of`; and functions declared
 //! with `depends on` and called with `f of x`; and top-level definitions
-//! (`declaration x content t equals e`). The README lists the
+//! (`declaration x content t equals e`); and dates and durations, with
+//! `date round up`/`down` and the standard library's `Date` functions. The README lists the
 //! whole subset.
 //!
 //! Generated code refers to `::rustala::runtime`, so use the macro through
 //! the `rustala` crate.
 
 mod ast;
+mod builtins;
 mod codegen;
 mod enums;
 mod parse;
