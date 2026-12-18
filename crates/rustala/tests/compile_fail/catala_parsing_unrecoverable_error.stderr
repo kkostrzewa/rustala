@@ -1,5 +1,0 @@
-error: expected an expression, found the keyword `combine`
-  --> tests/compile_fail/catala_parsing_unrecoverable_error.rs:10:7
-   |
-10 |       combine x among [ 1 ; 2 ; 3 ] in acc initially 0 with
-   |       ^^^^^^^

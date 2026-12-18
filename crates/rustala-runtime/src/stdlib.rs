@@ -149,29 +149,6 @@ pub mod integer {
     pub fn sum(l: &[Integer], site: Site) -> Result<Integer, Error> {
         crate::list::sum(l, Integer::from(0), site)
     }
-
-    pub fn min(a: &Integer, b: &Integer, _: Site) -> Result<Integer, Error> {
-        Ok(if a <= b { a } else { b }.clone())
-    }
-
-    pub fn max(a: &Integer, b: &Integer, _: Site) -> Result<Integer, Error> {
-        Ok(if a >= b { a } else { b }.clone())
-    }
-
-    /// `n`, capped at `max_value`.
-    pub fn ceiling(n: &Integer, max_value: &Integer, site: Site) -> Result<Integer, Error> {
-        min(n, max_value, site)
-    }
-
-    /// `n`, never below `min_value`.
-    pub fn floor(n: &Integer, min_value: &Integer, site: Site) -> Result<Integer, Error> {
-        max(n, min_value, site)
-    }
-
-    /// `n` if it is positive, `0` otherwise.
-    pub fn positive(n: &Integer, site: Site) -> Result<Integer, Error> {
-        floor(n, &Integer::from(0), site)
-    }
 }
 
 /// `Decimal.sum`, from `stdlib/decimal_en.catala_en`.
@@ -184,87 +161,6 @@ pub mod decimal {
     pub fn sum(l: &[Decimal], site: Site) -> Result<Decimal, Error> {
         crate::list::sum(l, Decimal::percent(0), site)
     }
-
-    fn of(units: i64, hundredths: i64) -> Decimal {
-        Decimal(num_rational::BigRational::new((units * 100 + hundredths).into(), 100.into()))
-    }
-
-    fn round(d: &Decimal) -> Decimal {
-        crate::ops::round(d)
-    }
-
-    pub fn min(a: &Decimal, b: &Decimal, _: Site) -> Result<Decimal, Error> {
-        Ok(if a > b { b } else { a }.clone())
-    }
-
-    pub fn max(a: &Decimal, b: &Decimal, _: Site) -> Result<Decimal, Error> {
-        Ok(if a > b { a } else { b }.clone())
-    }
-
-    /// `d`, capped at `max_value`.
-    pub fn ceiling(d: &Decimal, max_value: &Decimal, site: Site) -> Result<Decimal, Error> {
-        min(d, max_value, site)
-    }
-
-    /// `d`, never below `min_value`.
-    pub fn floor(d: &Decimal, min_value: &Decimal, site: Site) -> Result<Decimal, Error> {
-        max(d, min_value, site)
-    }
-
-    /// `d` if it is positive, `0.0` otherwise.
-    pub fn positive(d: &Decimal, site: Site) -> Result<Decimal, Error> {
-        floor(d, &of(0, 0), site)
-    }
-
-    /// `d` without its decimal digits, as Catala defines it:
-    /// `round of (d - 0.5)` for a positive `d`.
-    pub fn truncate(d: &Decimal, _: Site) -> Result<Decimal, Error> {
-        let zero = of(0, 0);
-        Ok(if *d == zero {
-            zero
-        } else if *d > zero {
-            round(&Decimal(&d.0 - of(0, 50).0))
-        } else {
-            round(&Decimal(&d.0 + of(0, 50).0))
-        })
-    }
-
-    /// The next integer up, or `d` itself if it is whole.
-    pub fn round_by_excess(d: &Decimal, site: Site) -> Result<Decimal, Error> {
-        if *d >= of(0, 0) {
-            if truncate(d, site)? == *d {
-                Ok(d.clone())
-            } else {
-                truncate(&Decimal(&d.0 + of(1, 0).0), site)
-            }
-        } else {
-            Ok(round(&Decimal(&d.0 + of(0, 50).0)))
-        }
-    }
-
-    /// The next integer down, or `d` itself if it is whole.
-    pub fn round_by_default(d: &Decimal, site: Site) -> Result<Decimal, Error> {
-        if *d > of(0, 0) {
-            truncate(d, site)
-        } else if truncate(d, site)? == *d {
-            Ok(d.clone())
-        } else {
-            truncate(&Decimal(&d.0 - of(1, 0).0), site)
-        }
-    }
-
-    /// `d` rounded to `nth_decimal` digits after the point, halves away from
-    /// zero; a negative `nth_decimal` rounds to tens, hundreds...
-    pub fn round_to_decimal(d: &Decimal, nth_decimal: &crate::Integer, site: Site) -> Result<Decimal, Error> {
-        use num_traits::{Signed, ToPrimitive};
-        let n = nth_decimal.abs().to_u32().ok_or(Error::Overflow { file: site.file, line: site.line })?;
-        let pow = num_rational::BigRational::from_integer(num_bigint::BigInt::from(10).pow(n));
-        Ok(if nth_decimal.is_negative() {
-            Decimal(round(&Decimal(&d.0 / &pow)).0 * pow)
-        } else {
-            Decimal(round(&Decimal(&d.0 * &pow)).0 / pow)
-        })
-    }
 }
 
 /// `Money.sum`, from `stdlib/money_en.catala_en`.
@@ -276,90 +172,6 @@ pub mod money {
     /// The sum of the list, `$0` for an empty list.
     pub fn sum(l: &[Money], site: Site) -> Result<Money, Error> {
         crate::list::sum(l, Money::from_cents(0), site)
-    }
-
-    fn cents(c: i64) -> Money {
-        Money::from_cents(c)
-    }
-
-    fn plus(m: &Money, c: i64) -> Money {
-        Money::from_cents(m.cents() + c)
-    }
-
-    fn round(m: &Money) -> Money {
-        crate::ops::round(m)
-    }
-
-    pub fn min(a: &Money, b: &Money, _: Site) -> Result<Money, Error> {
-        Ok(if a > b { b } else { a }.clone())
-    }
-
-    pub fn max(a: &Money, b: &Money, _: Site) -> Result<Money, Error> {
-        Ok(if a > b { a } else { b }.clone())
-    }
-
-    /// `m`, capped at `max_value`.
-    pub fn ceiling(m: &Money, max_value: &Money, site: Site) -> Result<Money, Error> {
-        min(m, max_value, site)
-    }
-
-    /// `m`, never below `min_value`.
-    pub fn floor(m: &Money, min_value: &Money, site: Site) -> Result<Money, Error> {
-        max(m, min_value, site)
-    }
-
-    /// `m` if it is positive, `$0` otherwise.
-    pub fn positive(m: &Money, site: Site) -> Result<Money, Error> {
-        floor(m, &cents(0), site)
-    }
-
-    /// `m` without its cents, as Catala defines it: `round of (m - $0.5)`
-    /// for a positive `m`.
-    pub fn truncate(m: &Money, _: Site) -> Result<Money, Error> {
-        Ok(if *m == cents(0) {
-            cents(0)
-        } else if *m > cents(0) {
-            round(&plus(m, -50))
-        } else {
-            round(&plus(m, 50))
-        })
-    }
-
-    /// The next whole unit up: `round of (m + $0.49)` for a positive `m`.
-    pub fn round_by_excess(m: &Money, _: Site) -> Result<Money, Error> {
-        Ok(if *m >= cents(0) { round(&plus(m, 49)) } else { round(&plus(m, 50)) })
-    }
-
-    /// The next whole unit down: `round of (m - $0.5)` for a positive `m`.
-    pub fn round_by_default(m: &Money, _: Site) -> Result<Money, Error> {
-        Ok(if *m > cents(0) { round(&plus(m, -50)) } else { round(&plus(m, -49)) })
-    }
-
-    /// `m` rounded to `nth_decimal` digits after the point (at most 2), as
-    /// Catala's runtime does it: for a negative `nth_decimal`, the cents are
-    /// first divided by `10^-nth_decimal`, truncating, then rounded.
-    pub fn round_to_decimal(m: &Money, nth_decimal: &crate::Integer, site: Site) -> Result<Money, Error> {
-        use num_traits::ToPrimitive;
-        let n = nth_decimal.to_i64().ok_or(Error::Overflow { file: site.file, line: site.line })?;
-        let ten = num_bigint::BigInt::from(10);
-        Ok(if n >= 2 {
-            m.clone()
-        } else if n == 1 {
-            Money::from_cents(round(&Money::from_cents(m.cents() * &ten)).cents() / &ten)
-        } else {
-            let pow = ten.pow((-n).to_u32().ok_or(Error::Overflow { file: site.file, line: site.line })?);
-            Money::from_cents(round(&Money::from_cents(m.cents() / &pow)).cents() * pow)
-        })
-    }
-
-    /// How much `m` exceeds `reference`, or `$0`.
-    pub fn in_excess(m: &Money, reference: &Money, site: Site) -> Result<Money, Error> {
-        max(&cents(0), &Money::from_cents(m.cents() - reference.cents()), site)
-    }
-
-    /// How much `m` falls short of `reference`, or `$0`.
-    pub fn in_default(m: &Money, reference: &Money, site: Site) -> Result<Money, Error> {
-        max(&cents(0), &Money::from_cents(reference.cents() - m.cents()), site)
     }
 }
 

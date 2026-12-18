@@ -1,5 +1,0 @@
-error: expected `declaration` or `scope`
-  --> tests/compile_fail/catala_parsing_multiple_errors.rs:12:5
-   |
-12 |     definitoin i equals 3.0
-   |     ^^^^^^^^^^
