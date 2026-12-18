@@ -1,0 +1,11 @@
+error: Function argument name mismatch between declaration ('x') and definition ('y').
+  --> tests/compile_fail/catala_func_param_inconsistency3.rs:11:32
+   |
+11 |     exception definition f1 of y under condition not cond
+   |                                ^
+
+error: Argument declared here
+ --> tests/compile_fail/catala_func_param_inconsistency3.rs:6:44
+  |
+6 |     internal f1 content decimal depends on x content integer
+  |                                            ^

@@ -1,0 +1,5 @@
+error: No fields defined for structure `Foo`. Please define at least one.
+ --> tests/compile_fail/catala_struct_empty_struct.rs:4:25
+  |
+4 |   declaration structure Foo:
+  |                         ^^^
