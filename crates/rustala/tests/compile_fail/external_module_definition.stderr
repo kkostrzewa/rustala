@@ -1,0 +1,5 @@
+error: an external module only declares signatures: write the definition in Rust
+ --> tests/compile_fail/external_module_definition.rs:6:21
+  |
+6 |         declaration rate content decimal equals 0.25
+  |                     ^^^^
