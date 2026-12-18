@@ -1,0 +1,25 @@
+error[E0072]: recursive types `S` and `E` have infinite size
+  --> tests/compile_fail/catala_struct_nested2.rs:4:1
+   |
+ 4 | // rustala::rustala! {
+ 5 | ||   declaration structure S:
+   | ||_________________________^
+ 6 | |      data x content E
+   | |                     - recursive without indirection
+ 7 | |      data y content integer
+ 8 | |
+ 9 | |    declaration enumeration E:
+   | |____________________________^
+10 |        -- Case1 content boolean
+11 |        -- Case2 content S
+   |                         - recursive without indirection
+   |
+   = note: this error originates in the macro `rustala::rustala` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: insert some indirection (e.g., a `Box`, `Rc`, or `&`) to break the cycle
+   |
+ 6 ~     data x content Box<E>
+ 7 |     data y content integer
+...
+10 |     -- Case1 content boolean
+11 ~     -- Case2 content Box<S>
+   |
