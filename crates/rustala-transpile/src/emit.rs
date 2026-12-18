@@ -4,6 +4,9 @@
 //! literals take Rustala's (English) spelling, and law text becomes `///`
 //! doc comments on the item that follows it, as in Rustala's README.
 
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use crate::lang::Lang;
 use crate::lexer::Tok;
 use crate::program::{Part, Program};
@@ -352,10 +355,14 @@ fn module_name(name: &str) -> String {
 /// module `m`, a sibling of those that use it); the program itself is in
 /// `mod {root_mod}` unless it is a module. Returns the source, the tokens of
 /// each (the program's last), and the Rust module of the program.
+/// `externals` maps a Rust module name (as `module_dir` gives it) to
+/// hand-written Rust for that module, placed before its `rustala!` block;
+/// it is used only for modules declared `external`.
 pub fn emit_modules(
     programs: &[Program],
     header: &str,
     root_mod: &str,
+    externals: &BTreeMap<String, String>,
 ) -> (String, Vec<Vec<String>>, String) {
     let mut text = header.to_string();
     let mut all_sig = Vec::new();
@@ -368,23 +375,50 @@ pub fn emit_modules(
             .as_deref()
             .map(module_dir)
             .unwrap_or_else(|| root_mod.to_string());
-        let body: String = body
-            .lines()
-            .map(|l| {
-                if l.is_empty() {
-                    "\n".to_string()
-                } else {
-                    format!("    {l}\n")
-                }
-            })
-            .collect();
+        let body = indent(&body);
+        let hand_written = externals
+            .get(&name)
+            .filter(|_| p.module_external)
+            .map(|code| format!("{}\n", indent(code)))
+            .unwrap_or_default();
         text.push_str(&format!(
-            "\n/// {}\npub mod {name} {{\n    use rustala::rustala;\n\n    rustala! {{\n{body}    }}\n}}\n",
+            "\n/// {}\npub mod {name} {{\n    use rustala::rustala;\n\n{hand_written}    rustala! {{\n{body}    }}\n}}\n",
             p.root.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
         ));
         root = name;
     }
     (text, all_sig, root)
+}
+
+/// `text` indented by four spaces, leaving empty lines empty.
+fn indent(text: &str) -> String {
+    text.lines()
+        .map(|l| {
+            if l.is_empty() {
+                "\n".to_string()
+            } else {
+                format!("    {l}\n")
+            }
+        })
+        .collect()
+}
+
+/// Reads `DIR/<module>.rs` files: hand-written Rust for external modules,
+/// keyed by the Rust module name (`logarithme` for `> Module Logarithme`).
+pub fn read_externals(dir: &Path) -> std::io::Result<BTreeMap<String, String>> {
+    let mut map = BTreeMap::new();
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|e| e == "rs") {
+            if let Some(stem) = path.file_stem() {
+                map.insert(
+                    stem.to_string_lossy().to_string(),
+                    std::fs::read_to_string(&path)?,
+                );
+            }
+        }
+    }
+    Ok(map)
 }
 
 /// The inside of a program's `rustala!` block, indented by two spaces.
@@ -595,7 +629,7 @@ mod tests {
         std::fs::write(&u, "> Usage de Mod en tant que M\n\n```catala\ndéclaration y contenu entier égal à M.x\n```\n").unwrap();
         let corpus = Corpus::load(&[m.clone(), u.clone()]);
         let programs = Program::assemble_modules(&corpus, &u).unwrap();
-        let (text, _, root) = emit_modules(&programs, "", "program");
+        let (text, _, root) = emit_modules(&programs, "", "program", &BTreeMap::new());
         assert_eq!(root, "program");
         assert!(
             text.contains("pub mod mod_ {") || text.contains("pub mod mod {"),
@@ -611,6 +645,51 @@ mod tests {
         // Inlined instead: `M.x` is `x`.
         let inlined = emit(&Program::assemble(&corpus, &u).unwrap(), "").0;
         assert!(inlined.contains("equals x"), "{inlined}");
+    }
+
+    #[test]
+    fn externals() {
+        let dir = std::env::temp_dir().join(format!("c2r-ext-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let e = dir.join("ext.catala_en");
+        let u = dir.join("use.catala_en");
+        std::fs::write(
+            &e,
+            "> Module Ext external
+
+```catala-metadata
+declaration f content integer
+  depends on x content integer
+```
+",
+        )
+        .unwrap();
+        std::fs::write(
+            &u,
+            "> Using Ext
+
+```catala
+declaration y content integer equals Ext.f of 1
+```
+",
+        )
+        .unwrap();
+        let corpus = Corpus::load(&[e.clone(), u.clone()]);
+        let programs = Program::assemble_modules(&corpus, &u).unwrap();
+        let code = BTreeMap::from([
+            (
+                "ext".to_string(),
+                "pub fn f(x: Integer) -> Result<Integer, Error> {\n    Ok(x)\n}\n".to_string(),
+            ),
+            ("program".to_string(), "fn not_external() {}\n".to_string()),
+        ]);
+        let (text, _, _) = emit_modules(&programs, "", "program", &code);
+        let ext = text.find("pub mod ext {").expect(&text);
+        let f = text.find("    pub fn f(x: Integer)").expect(&text);
+        let block = text[ext..].find("rustala! {").unwrap() + ext;
+        assert!(ext < f && f < block, "{text}");
+        // Only modules declared `external` get hand-written code.
+        assert!(!text.contains("not_external"), "{text}");
     }
 
     #[test]

@@ -21,6 +21,9 @@ pub struct Options {
     pub title: String,
     /// Keep used modules as Rustala modules instead of inlining them.
     pub modules: bool,
+    /// Hand-written Rust for external modules, by Rust module name (see
+    /// `emit::read_externals`). Used only with `modules`.
+    pub externals: BTreeMap<String, String>,
 }
 
 #[derive(Debug)]
@@ -172,7 +175,8 @@ pub fn run(opts: &Options) -> std::io::Result<Vec<Entry>> {
             }
         );
         let (mut text, sigs, prefix) = if opts.modules {
-            let (text, sigs, root) = crate::emit::emit_modules(&programs, &header, "program");
+            let (text, sigs, root) =
+                crate::emit::emit_modules(&programs, &header, "program", &opts.externals);
             (text, sigs, format!("{root}::"))
         } else {
             let (text, sig) = crate::emit::emit(&programs[0], &header);
@@ -354,6 +358,14 @@ fn report(entries: &[Entry], opts: &Options) -> String {
             "Of the programs that compile, {} have `#[test]` scopes that need no inputs; running their {scopes} test scopes, {} pass and {failed} fail (an assertion that does not hold, or another error).\n",
             ran.len(),
             scopes - failed
+        );
+    }
+    if !opts.externals.is_empty() {
+        let s: Vec<_> = opts.externals.keys().map(|k| format!("`{k}`")).collect();
+        let _ = writeln!(
+            r,
+            "External modules are implemented by hand-written Rust, not transpiled from Catala: {}. A program that uses them compiles only with that Rust.\n",
+            s.join(", ")
         );
     }
     if !opts.supported.is_empty() {

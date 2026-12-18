@@ -47,7 +47,11 @@ the ones that compile, and writes `DIR/report.md`. It finds the Catala
 constructs each program uses that `rustala!` may lack (`src/features.rs`) and
 ranks them by the failing programs that use them. `--modules` emits modules, `--rustala` compiles
 against another checkout and `--supported` tells it which features that
-checkout has. `survey.sh` runs it on
+checkout has. `--externals DIR` (with `--modules`) implements Catala's
+external modules with hand-written Rust: `DIR/<module>.rs` is placed in that
+module's `mod`, before its `rustala!` block; [externals/](externals/) holds
+it for both corpora (`EXTERNALS=1` in `survey.sh`). The single-file mode takes
+`--externals` too. `survey.sh` runs it on
 [catala-examples](https://github.com/CatalaLang/catala-examples) and on the
 `good` programs of Catala's `tests/`, at pinned commits. The results are in
 [SURVEY.md](SURVEY.md).
