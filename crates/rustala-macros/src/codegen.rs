@@ -256,10 +256,12 @@ pub fn generate(program: Program) -> Result<TokenStream> {
     for s in &structs {
         out.extend(structure(s));
         out.extend(struct_equal(s, &types));
+        out.extend(struct_compare(s, &types));
     }
     for e in &enumerations {
         out.extend(enums::enumeration(e, rust_type, docs_attr(&e.docs)));
         out.extend(enum_equal(e, &types));
+        out.extend(enum_compare(e, &types));
     }
     for block in &blocks {
         if !decls.iter().any(|d| d.name == block.name) {
@@ -550,6 +552,63 @@ fn enum_equal(e: &EnumDecl, types: &Types) -> TokenStream {
                 match (self, other) {
                     #(#arms,)*
                     _ => ::core::result::Result::Ok(false),
+                }
+            }
+        }
+    }
+}
+
+/// Catala's `<` on a structure: field by field, in declaration order.
+fn struct_compare(s: &StructDecl, types: &Types) -> TokenStream {
+    if !comparable(&Type::Named(s.name.clone()), types, &mut Vec::new()) {
+        return TokenStream::new();
+    }
+    let rt = rt();
+    let name = &s.name;
+    let fields = s.fields.iter().map(|(f, _)| f);
+    quote! {
+        impl #rt::ops::Compare for #name {
+            fn compare(&self, other: &Self, site: #rt::ops::Site) -> ::core::result::Result<::core::cmp::Ordering, #rt::Error> {
+                #(match #rt::ops::Compare::compare(&self.#fields, &other.#fields, site)? {
+                    ::core::cmp::Ordering::Equal => {}
+                    different => return ::core::result::Result::Ok(different),
+                })*
+                ::core::result::Result::Ok(::core::cmp::Ordering::Equal)
+            }
+        }
+    }
+}
+
+/// Catala's `<` on an enumeration: by case, in declaration order, then by
+/// content.
+fn enum_compare(e: &EnumDecl, types: &Types) -> TokenStream {
+    if !comparable(&Type::Named(e.name.clone()), types, &mut Vec::new()) {
+        return TokenStream::new();
+    }
+    let rt = rt();
+    let name = &e.name;
+    let indices = e.cases.iter().enumerate().map(|(i, (case, content))| {
+        let i = i as u32;
+        match content {
+            Some(_) => quote!(#name::#case(_) => #i),
+            None => quote!(#name::#case => #i),
+        }
+    });
+    let arms = e.cases.iter().filter(|(_, content)| content.is_some()).map(|(case, _)| {
+        quote!((#name::#case(a), #name::#case(b)) => #rt::ops::Compare::compare(a, b, site))
+    });
+    quote! {
+        impl #rt::ops::Compare for #name {
+            #[allow(unreachable_patterns)]
+            fn compare(&self, other: &Self, site: #rt::ops::Site) -> ::core::result::Result<::core::cmp::Ordering, #rt::Error> {
+                let index = |e: &Self| -> u32 {
+                    match e {
+                        #(#indices,)*
+                    }
+                };
+                match (self, other) {
+                    #(#arms,)*
+                    _ => ::core::result::Result::Ok(index(self).cmp(&index(other))),
                 }
             }
         }

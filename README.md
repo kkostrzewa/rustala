@@ -121,8 +121,13 @@ A `list of T` is a `Vec<T>`. `maximum`, `minimum` and `content of ... is
 maximum` of an empty list without `or if list empty` return
 `Error::ListEmpty`; lists of different lengths taken side by side return
 `Error::NotSameLength`. An `optional of T` is an `Option<T>`: `Absent` is
-`None` and `Present content x` is `Some(x)`. `Absent < Present`, and lists
-compare element by element, a prefix first, as in Catala.
+`None` and `Present content x` is `Some(x)`.
+
+`<`, `<=`, `>`, `>=`, `maximum`, `is maximum` and `sort` order every type
+without functions, as in Catala: `false < true`; `Absent < Present`; lists
+element by element, a prefix first; tuples and structures component by
+component, in declaration order; enumerations by case, in declaration order,
+then by content.
 
 A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
 for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
@@ -237,7 +242,7 @@ Not supported yet: Catala's `--no-fail-on-assert` mode, the standard library's
 `Date.Month` and `Date.Day_of_week` enumerations and the functions that use
 them (`Date.day_of_week`), its other modules (`MonthYear`, `Period`, ...)
 and other functions of `Integer`, `Decimal` and `Money`, polymorphic
-functions (`anything of type t`), and `<` on structures and enumerations.
+functions (`anything of type t`).
 A value whose type Catala leaves open, such as `Absent` or `[]` that nothing
 else constrains, is rejected because Rust must pick a type for it.
 
