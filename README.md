@@ -33,9 +33,10 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` and `tests/money` programs, and the sub-scope and `let` tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` and `tests/money` programs, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, ported (some of them) | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
+| `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
 | `crates/rustala/tests/compile_fail/` | Programs the macro must reject, with expected errors (`catala_*` are ported from Catala) | Passing |
 | `transpiler/` | Catala → Rustala, planned as an OCaml backend plugin for Catala | Not started |
 
@@ -51,6 +52,11 @@ construct for construct.
   `definition f of x[, y] ...` or `rule f of x ...` (labels, exceptions and
   conditions work as for any variable, and `definition sub.f of x ...` defines
   a sub-scope's function), and called with `f of a[, b]`
+- Top-level definitions: `declaration x content <type> equals e`, and functions
+  `declaration f content <type> depends on x content <type>[, ...] equals e`,
+  usable from every scope and from each other (not in a cycle, and without
+  scope calls, as in Catala). A scope variable, parameter or `let` of the same
+  name hides one
 - Scope calls: sub-scopes declared with `sub scope Callee` (or `output sub scope Callee`),
   given inputs with `definition sub.x ...` (labels, exceptions and conditions work as for
   any variable) and read with `sub.y`; and the expression
@@ -69,6 +75,8 @@ construct for construct.
   `e with pattern Case content x and <condition on x>`, also with `(A or B)`;
   `impossible`; tuples `(a, b)` and `t.1`
 
+A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
+for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
 It generates `struct ScopeIn`, `struct ScopeOut`, `type Scope = ScopeOut` (Catala's
 name for a scope's result) and `fn scope(&ScopeIn) -> Result<ScopeOut, Error>`.
 Scope calls call that function as `self::scope`, so a program that uses them

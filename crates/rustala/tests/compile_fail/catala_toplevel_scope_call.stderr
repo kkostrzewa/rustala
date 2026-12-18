@@ -1,0 +1,5 @@
+error: Scope calls are not allowed outside of a scope.
+  --> tests/compile_fail/catala_toplevel_scope_call.rs:12:13
+   |
+12 |     equals (output of S1).a
+   |             ^^^^^^

@@ -18,6 +18,20 @@ struct Cx<'a> {
     scopes: &'a HashMap<String, &'a ScopeDecl>,
     /// This scope's sub-scopes, with the scope each one calls.
     subs: &'a HashMap<String, (&'a SubScope, &'a ScopeDecl)>,
+    /// The program's top-level definitions.
+    globals: &'a HashMap<String, &'a TopDef>,
+}
+
+impl Cx<'_> {
+    /// The top-level definition `name` refers to, unless a local or a
+    /// variable or sub-scope of the scope has that name.
+    fn global(&self, name: &Ident, locals: &[Local]) -> Option<&TopDef> {
+        let key = name.to_string();
+        if locals.iter().any(|l| l.name == *name) || self.vars.contains_key(&key) || self.subs.contains_key(&key) {
+            return None;
+        }
+        self.globals.get(&key).copied()
+    }
 }
 
 fn rt() -> TokenStream {
@@ -181,6 +195,7 @@ pub fn generate(program: Program) -> Result<TokenStream> {
     let mut blocks: Vec<ScopeBlock> = Vec::new();
     let mut structs: Vec<StructDecl> = Vec::new();
     let mut enumerations: Vec<EnumDecl> = Vec::new();
+    let mut topdefs: Vec<TopDef> = Vec::new();
     for item in program.items {
         match item {
             Item::Structure(s) => structs.push(s),
@@ -194,9 +209,19 @@ pub fn generate(program: Program) -> Result<TokenStream> {
                 decls.push(d)
             }
             Item::ScopeBlock(b) => blocks.push(b),
+            Item::TopDef(t) => {
+                if let Some(prev) = topdefs.iter().find(|p| p.name == t.name) {
+                    let mut err = Error::new(t.name.span(), format!("`{}` is declared twice", t.name));
+                    err.combine(Error::new(prev.name.span(), "first declared here"));
+                    return Err(err);
+                }
+                topdefs.push(t)
+            }
         }
     }
-    let types = Types::new(&structs.iter().collect::<Vec<_>>(), &enumerations.iter().collect::<Vec<_>>())?;
+    let mut types = Types::new(&structs.iter().collect::<Vec<_>>(), &enumerations.iter().collect::<Vec<_>>())?;
+    types.globals = topdefs.iter().map(|t| (t.name.to_string(), t.ty.clone())).collect();
+    let globals: HashMap<String, &TopDef> = topdefs.iter().map(|t| (t.name.to_string(), t)).collect();
     for s in &structs {
         out.extend(structure(s));
     }
@@ -230,12 +255,129 @@ pub fn generate(program: Program) -> Result<TokenStream> {
             }
         }
     }
+    for t in &topdefs {
+        if let Some(decl) = decls.iter().find(|d| snake_case(&d.name) == t.name) {
+            let mut err = Error::new(
+                t.name.span(),
+                format!("`{}` is also the name of the function that computes scope `{}`", t.name, decl.name),
+            );
+            err.combine(Error::new(decl.name.span(), "scope declared here"));
+            return Err(err);
+        }
+    }
     check_scope_cycles(&decls, &blocks)?;
+    check_topdef_cycles(&topdefs)?;
+    for t in &topdefs {
+        out.extend(topdef(t, &types, &scopes, &globals)?);
+    }
     for decl in &decls {
         let mine: Vec<&ScopeBlock> = blocks.iter().filter(|b| b.name == decl.name).collect();
-        out.extend(scope(decl, &mine, &types, &scopes)?);
+        out.extend(scope(decl, &mine, &types, &scopes, &globals)?);
     }
     Ok(out)
+}
+
+/// The top-level definitions a top-level definition reads.
+fn topdef_reads<'a>(t: &'a TopDef, topdefs: &[TopDef]) -> Vec<&'a Ident> {
+    let mut bound: Vec<&Ident> = t.ty.as_function().map(|(params, _)| params.iter().map(|(n, _)| n).collect()).unwrap_or_default();
+    let mut reads = Vec::new();
+    t.body.free_variables(&mut bound, &mut reads);
+    reads.retain(|r| topdefs.iter().any(|t| t.name == **r));
+    reads
+}
+
+/// Top-level definitions cannot use each other in a cycle: Catala has no recursion.
+fn check_topdef_cycles(topdefs: &[TopDef]) -> Result<()> {
+    fn visit<'a>(t: &'a TopDef, topdefs: &'a [TopDef], stack: &mut Vec<&'a Ident>, done: &mut Vec<&'a Ident>) -> Result<()> {
+        if done.contains(&&t.name) {
+            return Ok(());
+        }
+        stack.push(&t.name);
+        for read in topdef_reads(t, topdefs) {
+            if *read == t.name {
+                return Err(Error::new(
+                    read.span(),
+                    format!("The variable {read} is used in one of its definitions (Catala doesn't support recursion)."),
+                ));
+            }
+            if let Some(start) = stack.iter().position(|s| *s == read) {
+                let mut names: Vec<String> = stack[start..].iter().map(|s| s.to_string()).collect();
+                names.push(read.to_string());
+                return Err(Error::new(
+                    read.span(),
+                    format!(
+                        "Cyclic dependency detected between the following top-level definitions: {} (Catala doesn't support recursion).",
+                        names.join(" → ")
+                    ),
+                ));
+            }
+            let callee = topdefs.iter().find(|c| c.name == *read).unwrap();
+            visit(callee, topdefs, stack, done)?;
+        }
+        stack.pop();
+        done.push(&t.name);
+        Ok(())
+    }
+    let mut done = Vec::new();
+    for t in topdefs {
+        visit(t, topdefs, &mut Vec::new(), &mut done)?;
+    }
+    Ok(())
+}
+
+/// A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
+/// for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
+fn topdef(t: &TopDef, types: &Types, scopes: &HashMap<String, &ScopeDecl>, globals: &HashMap<String, &TopDef>) -> Result<TokenStream> {
+    let rt = rt();
+    let mut calls = Vec::new();
+    t.body.scope_calls(&mut calls);
+    if let Some((_, span)) = calls.first() {
+        return Err(Error::new(*span, "Scope calls are not allowed outside of a scope."));
+    }
+    let vars = HashMap::new();
+    let subs = HashMap::new();
+    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals };
+    let docs = docs_attr(&t.docs);
+    let name = &t.name;
+    let body = expr(&t.body, &cx, &param_locals(&t.ty))?;
+    let (params, result) = match t.ty.as_function() {
+        Some((params, result)) => {
+            let params = params.iter().map(|(name, ty)| {
+                let ty = rust_type(ty);
+                quote!(#name: #ty)
+            });
+            (quote!(#(#params),*), rust_type(result))
+        }
+        None => (quote!(), rust_type(&t.ty)),
+    };
+    Ok(quote! {
+        #docs
+        #[allow(unused_variables, unreachable_code, unreachable_patterns, non_snake_case, clippy::redundant_clone, clippy::diverging_sub_expression, clippy::disallowed_names, clippy::question_mark)]
+        pub fn #name(#params) -> ::core::result::Result<#result, #rt::Error> {
+            ::core::result::Result::Ok(#body)
+        }
+    })
+}
+
+/// A top-level definition used as a value: the constant's value, or the
+/// function as a `Func`.
+fn global_value(t: &TopDef) -> TokenStream {
+    let rt = rt();
+    let name = &t.name;
+    match t.ty.as_function() {
+        None => quote! {
+            (match self::#name() {
+                ::core::result::Result::Ok(value) => value,
+                ::core::result::Result::Err(e) => return ::core::result::Result::Err(e),
+            })
+        },
+        Some(([_], _)) => quote!(#rt::Func::new(self::#name)),
+        Some((params, _)) => {
+            let names: Vec<Ident> = params.iter().map(|(n, _)| n.clone()).collect();
+            let argument = argument_type(params);
+            quote!(#rt::Func::new(|(#(#names),*): #argument| self::#name(#(#names),*)))
+        }
+    }
 }
 
 /// Scopes cannot call each other in a cycle, through sub-scopes or `output of`.
@@ -337,12 +479,18 @@ impl Node<'_> {
     }
 }
 
-fn scope(decl: &ScopeDecl, blocks: &[&ScopeBlock], types: &Types, scopes: &HashMap<String, &ScopeDecl>) -> Result<TokenStream> {
+fn scope(
+    decl: &ScopeDecl,
+    blocks: &[&ScopeBlock],
+    types: &Types,
+    scopes: &HashMap<String, &ScopeDecl>,
+    globals: &HashMap<String, &TopDef>,
+) -> Result<TokenStream> {
     let rt = rt();
     let vars: HashMap<String, &ScopeVar> = decl.vars.iter().map(|v| (v.name.to_string(), v)).collect();
     let subs: HashMap<String, (&SubScope, &ScopeDecl)> =
         decl.subscopes.iter().map(|s| (s.name.to_string(), (s, scopes[&s.scope.to_string()]))).collect();
-    let cx = Cx { vars: &vars, types, scopes, subs: &subs };
+    let cx = Cx { vars: &vars, types, scopes, subs: &subs, globals };
 
     // Definitions grouped by variable, in source order. Inputs of a
     // sub-scope `s` are grouped under `s.x`.
@@ -933,6 +1081,15 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         Expr::Percent(text, span) => quote_spanned!(*span=> #rt::lit::percent(#text)),
         Expr::Money(cents, span) => quote_spanned!(*span=> #rt::lit::money_cents(#cents)),
         Expr::Bool(b, span) => quote_spanned!(*span=> #b),
+        Expr::Var(_) | Expr::Field(..) if path(e).is_some() && cx.global(path(e).unwrap().0, locals).is_some() => {
+            let (root, fields) = path(e).unwrap();
+            let value = global_value(cx.global(root, locals).unwrap());
+            if fields.is_empty() {
+                value
+            } else {
+                quote!((#value) #(.#fields)* .clone())
+            }
+        }
         Expr::Var(_) | Expr::Field(..) if path(e).is_some() => {
             let (root, fields) = path(e).unwrap();
             if !locals.iter().any(|l| l.name == *root) && !cx.vars.contains_key(&root.to_string()) {
@@ -1092,8 +1249,19 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
                     ));
                 }
             }
-            let function = expr(function, cx, locals)?;
             let args = args.iter().map(|a| expr(a, cx, locals)).collect::<Result<Vec<_>>>()?;
+            // A top-level function is called directly.
+            if let Expr::Var(name) = function.as_ref() {
+                if cx.global(name, locals).is_some_and(|t| t.ty.as_function().is_some()) {
+                    return Ok(quote_spanned! {*span=>
+                        (match self::#name(#(#args),*) {
+                            ::core::result::Result::Ok(value) => value,
+                            ::core::result::Result::Err(e) => return ::core::result::Result::Err(e),
+                        })
+                    });
+                }
+            }
+            let function = expr(function, cx, locals)?;
             let argument = if args.len() == 1 { quote!(#(#args)*) } else { quote!((#(#args),*)) };
             // Not `?`, for the same reason as division.
             quote_spanned! {*span=>

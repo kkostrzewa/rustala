@@ -1,0 +1,5 @@
+error: unknown variable `x`
+ --> tests/compile_fail/toplevel_unknown_variable.rs:9:40
+  |
+9 |   declaration y content integer equals x + 1
+  |                                        ^

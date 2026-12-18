@@ -109,8 +109,12 @@ impl Parse for Program {
                     items.push(Item::Enumeration(parse_enumeration(input, docs)?));
                 } else if peek_kw(input, "scope") {
                     items.push(Item::ScopeDecl(parse_scope_decl(input, docs)?));
+                } else if input.cursor().ident().is_some() {
+                    items.push(Item::TopDef(parse_topdef(input, docs)?));
                 } else {
-                    return Err(input.error("expected `structure`, `enumeration` or `scope` after `declaration`"));
+                    return Err(input.error(
+                        "expected `structure`, `enumeration`, `scope` or the name of a top-level definition after `declaration`",
+                    ));
                 }
             } else if peek_kw(input, "scope") {
                 items.push(Item::ScopeBlock(parse_scope_block(input, docs)?));
@@ -187,6 +191,20 @@ fn parse_params(input: ParseStream) -> Result<Vec<(Ident, Type)>> {
         }
         input.parse::<Token![,]>()?;
     }
+}
+
+/// `x content T equals e`, after `declaration`; `T` may be a function
+/// type with `depends on`.
+fn parse_topdef(input: ParseStream, docs: Vec<String>) -> Result<TopDef> {
+    let name = name(input, "a structure, enumeration, scope or top-level definition")?;
+    if peek_kw(input, "condition") {
+        return Err(input.error("a top-level definition is declared with `content <type>`, not `condition`"));
+    }
+    kw(input, "content")?;
+    let ty = parse_content(input)?;
+    kw(input, "equals")?;
+    let body = parse_expr(input)?;
+    Ok(TopDef { docs, name, ty, body })
 }
 
 fn parse_structure(input: ParseStream, docs: Vec<String>) -> Result<StructDecl> {
