@@ -29,6 +29,8 @@ pub struct ModCx {
     pub aliases: HashMap<String, String>,
     /// For each loaded module: its own aliases.
     pub module_aliases: HashMap<String, HashMap<String, String>>,
+    /// For each loaded module: the names it declares but does not export.
+    pub private: HashMap<String, HashSet<String>>,
     /// Parsing a module's interface rather than the block itself.
     pub in_interface: bool,
 }
@@ -63,6 +65,24 @@ pub fn mangle(module: &str, name: &Ident) -> Ident {
     let text = name.to_string();
     let prefix = if text.starts_with(|c: char| c.is_uppercase()) { module.to_string() } else { module.to_lowercase() };
     Ident::new(&format!("{prefix}__{text}"), name.span())
+}
+
+/// `mangle`, after checking that the module exports `name`.
+pub fn mangle_public(module: &str, name: &Ident) -> syn::Result<Ident> {
+    if MODULES.with(|m| m.borrow().private.get(module).is_some_and(|p| p.contains(&name.to_string()))) {
+        return Err(private_error(module, name));
+    }
+    Ok(mangle(module, name))
+}
+
+fn private_error(module: &str, name: &Ident) -> syn::Error {
+    let what = if name.to_string().starts_with(|c: char| c.is_uppercase()) { "Type" } else { "Definition" };
+    syn::Error::new(
+        name.span(),
+        format!(
+            "{what} {module}.{name} is private and cannot be used here: module {module} declares it outside its `metadata {{ ... }}` blocks"
+        ),
+    )
 }
 
 /// Gives the items of an imported module their mangled names, and drops
@@ -170,13 +190,41 @@ pub fn imports(imports: &[Import], snake_case: fn(&Ident) -> Ident) -> TokenStre
 
 /// The `macro_rules!` through which other modules load this one's
 /// declarations, written back in Catala syntax.
-pub fn interface(program_module: &Ident, usings: &[(Ident, Ident)], interfaces: &TokenStream, items: &[&Item]) -> TokenStream {
+pub fn interface(program_module: &Ident, usings: &[(Ident, Ident)], interfaces: &TokenStream, items: &[&Item], public: &[String]) -> TokenStream {
     let mut text = String::new();
     for (real, alias) in usings {
         text.push_str(&format!("> Using {real} as {alias}\n"));
     }
+    let mut private: Vec<String> = Vec::new();
+    let mut printed: Vec<String> = Vec::new();
     for item in items {
+        let Some(name) = crate::parse::declared_name(item).map(|n| n.to_string()) else { continue };
+        if !public.contains(&name) {
+            if !private.contains(&name) {
+                private.push(name);
+            }
+            continue;
+        }
+        if printed.contains(&name) {
+            continue;
+        }
+        printed.push(name);
+    }
+    if !private.is_empty() {
+        let names: Vec<String> = private.iter().map(|n| format!("[{n}]")).collect();
+        text.push_str(&format!("> Private {}\n", names.join(" ")));
+    }
+    let mut printed: Vec<String> = Vec::new();
+    for item in items {
+        let Some(name) = crate::parse::declared_name(item).map(|n| n.to_string()) else { continue };
+        if !public.contains(&name) || printed.contains(&name) {
+            continue;
+        }
+        printed.push(name);
         match item {
+            Item::Structure(s) if s.external => {
+                text.push_str(&format!("declaration type {}: external\n", s.name));
+            }
             Item::Structure(s) => {
                 text.push_str(&format!("declaration structure {}:\n", s.name));
                 for (f, t) in &s.fields {
@@ -256,7 +304,7 @@ pub fn interface(program_module: &Ident, usings: &[(Ident, Ident)], interfaces: 
 
 /// A type written without its module, as Catala allows when no type of
 /// the block has that name: `content Mod_def` for `Mod_def.Mod_def`.
-pub fn resolve_unqualified(items: &mut [Item], imports: &[Import]) {
+pub fn resolve_unqualified(items: &mut [Item], imports: &[Import]) -> syn::Result<()> {
     let mut local: HashSet<String> = HashSet::new();
     for item in items.iter() {
         match item {
@@ -279,12 +327,19 @@ pub fn resolve_unqualified(items: &mut [Item], imports: &[Import]) {
             imported.entry(name.to_string()[prefix_len..].to_string()).or_default().push(name.clone());
         }
     }
+    let error: RefCell<Option<syn::Error>> = RefCell::new(None);
     let rename = |name: &mut Ident| {
         if local.contains(&name.to_string()) {
             return;
         }
-        if let Some([only]) = imported.get(&name.to_string()).map(|v| v.as_slice()) {
-            *name = Ident::new(&only.to_string(), name.span());
+        match imported.get(&name.to_string()).map(|v| v.as_slice()) {
+            Some([only]) => *name = Ident::new(&only.to_string(), name.span()),
+            Some(_) => {}
+            None => {
+                if let Some(import) = imports.iter().find(|i| i.private.contains(&name.to_string())) {
+                    error.borrow_mut().get_or_insert(private_error(&import.module.to_string(), name));
+                }
+            }
         }
     };
     for item in items.iter_mut() {
@@ -295,6 +350,10 @@ pub fn resolve_unqualified(items: &mut [Item], imports: &[Import]) {
             Item::TopDef(t) => map_named(&mut t.ty, &rename),
             Item::ScopeBlock(_) => {}
         }
+    }
+    match error.into_inner() {
+        Some(err) => Err(err),
+        None => Ok(()),
     }
 }
 

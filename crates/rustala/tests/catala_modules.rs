@@ -19,30 +19,35 @@
 
 use rustala::{Decimal, Money};
 
-/// tests/modules/good/mod_def.catala_en. Catala declares `maybe` twice
-/// (signature, then definition); Rustala takes the definition alone.
+/// tests/modules/good/mod_def.catala_en. Its ```catala-metadata block is
+/// `metadata { ... }`: what other modules can use.
 mod mod_def {
     use rustala::rustala;
     rustala! {
       > Module Mod_def
 
-      declaration enumeration Mod_def:
-        -- Yes
-        -- No
-        -- Maybe
-        -- Something content integer
+      metadata {
+        declaration enumeration Mod_def:
+          -- Yes
+          -- No
+          -- Maybe
+          -- Something content integer
 
-      declaration structure Str1:
-        data fld1 content Mod_def
-        data fld2 content integer
+        declaration structure Str1:
+          data fld1 content Mod_def
+          data fld2 content integer
 
-      declaration scope S:
-        output sr content money
-        output e1 content Mod_def
+        declaration scope S:
+          output sr content money
+          output e1 content Mod_def
 
-      declaration half content decimal
-        depends on x content integer
-        equals x / Date.get_year of |0002-01-01|
+        declaration half content decimal
+          depends on x content integer
+          equals x / Date.get_year of |0002-01-01|
+
+        declaration maybe content Mod_def
+          depends on x content Mod_def
+      }
 
       scope S:
         definition sr equals $1,000
@@ -102,11 +107,13 @@ mod mod_middle {
 
       > Using Mod_def
 
-      declaration scope S:
-        input x content integer
-        output o1 content Mod_def.S
-        output o2 content money
-        context output o3 content money
+      metadata {
+        declaration scope S:
+          input x content integer
+          output o1 content Mod_def.S
+          output o2 content money
+          context output o3 content money
+      }
 
       scope S:
         definition o1 equals output of Mod_def.S
@@ -152,24 +159,28 @@ mod mod_def_context {
     rustala! {
       > Module Mod_def_context
 
-      declaration scope S:
-        context output ci content integer
-        context output cm content money
-        context output cfun1 content decimal depends on x content integer
-        input output cfun2 content decimal depends on x content integer
+      metadata {
+        declaration scope S:
+          context output ci content integer
+          context output cm content money
+          context output cfun1 content decimal depends on x content integer
+          input output cfun2 content decimal depends on x content integer
+      }
 
       scope S:
         definition ci equals 0
         definition cm equals $0
         definition cfun1 of x equals x / 2
 
-      declaration third content decimal
-        depends on x content integer
-        equals x / 3
+      metadata {
+        declaration third content decimal
+          depends on x content integer
+          equals x / 3
 
-      declaration quarter content decimal
-        depends on x content integer
-        equals x / 4
+        declaration quarter content decimal
+          depends on x content integer
+          equals x / 4
+      }
 
       declaration scope Stest:
         output o1 content S
@@ -334,12 +345,14 @@ mod mod_def2 {
     rustala! {
       > Module Mod_def2
 
-      declaration scope Si:
-        output x content integer
-      declaration scope S:
-        output x content list of Si
-      declaration scope Mod_def2:
-        output y content integer
+      metadata {
+        declaration scope Si:
+          output x content integer
+        declaration scope S:
+          output x content list of Si
+        declaration scope Mod_def2:
+          output y content integer
+      }
 
       scope Si:
         definition x equals 1
@@ -381,8 +394,10 @@ mod mod_sub_enum {
     rustala! {
       > Module Mod_sub_enum
 
-      declaration enumeration Mod_sub_enum:
-        -- A
+      metadata {
+        declaration enumeration Mod_sub_enum:
+          -- A
+      }
     }
 }
 
@@ -394,8 +409,10 @@ mod mod_enum {
       > Module Mod_enum
       > Using Mod_sub_enum
 
-      declaration enumeration Mod_Enum:
-        -- A
+      metadata {
+        declaration enumeration Mod_Enum:
+          -- A
+      }
     }
 }
 
@@ -426,4 +443,439 @@ fn let_in2() {
 fn mod_enum() {
     // derived: both enumerations exist, each with its own case `A`.
     let _ = (mod_enum::Mod_Enum::A, mod_sub_enum::Mod_sub_enum::A);
+}
+
+/// tests/modules/good/topdef_private_signature.catala_en: a top-level
+/// definition declared twice, once with `equals`. Catala warns that the
+/// signature outside the metadata is useless; Rustala says nothing.
+mod topdef_private_signature {
+    use rustala::rustala;
+    rustala! {
+      > Module Topdef_private_signature
+
+      declaration signature_first content integer
+
+      metadata {
+        declaration signature_first content integer equals 1
+        declaration definition_first content integer equals 2
+      }
+
+      declaration definition_first content integer
+    }
+}
+
+/// Uses the module above: both definitions are public.
+mod topdef_private_signature_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Topdef_private_signature
+
+      declaration scope T:
+        output x content integer
+
+      scope T:
+        definition x equals Topdef_private_signature.signature_first + Topdef_private_signature.definition_first
+    }
+}
+
+#[test]
+fn topdef_private_signature() {
+    // derived: 1 + 2
+    assert_eq!(topdef_private_signature_use::t(&topdef_private_signature_use::TIn {}).unwrap().x, 3.into());
+}
+
+/// tests/modules/bad/mod_def1.catala_en, used by the programs in
+/// `compile_fail/catala_modules_mod_use*.rs`. Only `Public` is exported.
+mod mod_def1 {
+    use rustala::rustala;
+    rustala! {
+      > Module Mod_def1
+
+      metadata {
+        declaration structure Public:
+          data z content integer
+      }
+
+      declaration structure Mod_def:
+        data foo content Public
+
+      declaration enumeration E:
+        -- C content integer
+
+      declaration scope S:
+        internal i content Mod_def
+        context output x content integer
+    }
+}
+
+/// A module exporting a signature whose definition stays private.
+mod signature_only {
+    use rustala::rustala;
+    rustala! {
+      > Module Signature_only
+
+      metadata {
+        declaration rate content decimal
+      }
+
+      declaration rate content decimal equals 0.25
+    }
+}
+
+mod signature_only_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Signature_only
+
+      declaration scope T:
+        output x content decimal
+
+      scope T:
+        definition x equals Signature_only.rate * 2.0
+    }
+}
+
+#[test]
+fn signature_only() {
+    // derived: 0.25 * 2
+    assert_eq!(signature_only_use::t(&signature_only_use::TIn {}).unwrap().x, dec("0.5"));
+}
+
+/// tests/modules/good/bool.catala_en
+mod bool {
+    use rustala::rustala;
+    rustala! {
+      > Module Bool
+
+      metadata {
+        declaration scope A:
+          input x content integer
+          input add_meaning_of_life content boolean
+          output out content integer
+      }
+
+      scope A:
+        definition out equals x
+        definition out under condition add_meaning_of_life consequence equals x + 42
+    }
+}
+
+/// tests/modules/good/test_case_bool.catala_en: the conflict is in the used
+/// module's definitions.
+mod test_case_bool {
+    use rustala::rustala;
+    rustala! {
+      > Using Bool
+
+      declaration scope A_test:
+        output aout scope Bool.A
+
+      scope A_test:
+        definition aout.x equals 22
+        definition aout.add_meaning_of_life equals true
+    }
+}
+
+#[test]
+fn test_case_bool() {
+    // Catala: conflict between multiple valid consequences (bool.catala_en lines 12 and 13)
+    match test_case_bool::a_test(&test_case_bool::A_testIn {}) {
+        Err(rustala::Error::Conflict { applicable, .. }) => assert_eq!(applicable.len(), 2),
+        other => panic!("expected a conflict, got {other:?}"),
+    }
+}
+
+/// tests/modules/good/spaced dir/spaced_mod.catala_en
+mod spaced_mod {
+    use rustala::rustala;
+    rustala! {
+      > Module Spaced_mod
+
+      metadata {
+        declaration answer content integer
+          equals 42
+      }
+    }
+}
+
+/// tests/modules/good/spaced dir/spaced_use.catala_en
+mod spaced_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Spaced_mod
+
+      declaration scope T:
+        output o content integer
+
+      scope T:
+        definition o equals Spaced_mod.answer
+    }
+}
+
+#[test]
+fn spaced_use() {
+    // Catala: o = 42
+    assert_eq!(spaced_use::t(&spaced_use::TIn {}).unwrap().o, 42.into());
+}
+
+/// tests/modules/good/prorata_external.catala_en: an external module. Its
+/// functions are written in Rust here, ported from Catala's
+/// tests/modules/good/ocaml/prorata_external.ml.
+mod prorata_external {
+    use rustala::runtime::ops::{add, div, mul, sub, Site};
+    use rustala::runtime::Rounding;
+    use rustala::{rustala, Error, Money};
+
+    rustala! {
+      > Module Prorata_external external
+
+      metadata {
+        // Trivial algorithm that cumulates all rounding errors to the last element
+        declaration prorata content list of money
+          depends on amount content money,
+                     weights content list of money
+        // Another algorithm that distributes errors along the way
+        declaration prorata2 content list of money
+          depends on amount content money,
+                     weights content list of money
+      }
+    }
+
+    fn site() -> Site {
+        Site::new(Rounding::Abort, file!(), line!())
+    }
+
+    fn total(weights: &[Money]) -> Result<Money, Error> {
+        weights.iter().try_fold(Money::from_cents(0), |acc, w| add(&acc, w, site()))
+    }
+
+    pub fn prorata(amount: Money, weights: Vec<Money>) -> Result<Vec<Money>, Error> {
+        let w_total = total(&weights)?;
+        let mut rem = amount.clone();
+        let mut out = Vec::new();
+        for w in &weights {
+            let r = mul(&amount, &div(w, &w_total, site())?, site())?;
+            rem = sub(&rem, &r, site())?;
+            out.push(r);
+        }
+        if let Some(last) = out.last_mut() {
+            *last = add(last, &rem, site())?;
+        }
+        Ok(out)
+    }
+
+    pub fn prorata2(amount: Money, weights: Vec<Money>) -> Result<Vec<Money>, Error> {
+        let (mut rem_amount, mut rem_weights) = (amount, total(&weights)?);
+        let mut out = Vec::new();
+        for w in &weights {
+            let r = mul(&rem_amount, &div(w, &rem_weights, site())?, site())?;
+            rem_amount = sub(&rem_amount, &r, site())?;
+            rem_weights = sub(&rem_weights, w, site())?;
+            out.push(r);
+        }
+        Ok(out)
+    }
+}
+
+/// tests/modules/good/prorata_syntax.catala_en
+mod prorata_syntax {
+    use rustala::rustala;
+    rustala! {
+      > Using Prorata_external as Ext
+
+      declaration structure HouseholdMember:
+        data birthdate content date
+        data revenue content money
+
+      declaration structure HouseholdMemberTaxed:
+        data member content HouseholdMember
+        data tax content money
+
+      declaration individual_tax_amount content list of HouseholdMemberTaxed
+        depends on members content list of HouseholdMember,
+                   tax_to_distribute content money
+        equals
+        let revenues equals map each member among members to member.revenue  in
+        let distributed_tax equals Ext.prorata of tax_to_distribute, revenues in
+        map each (member, tax_amount) among (members, distributed_tax) to
+        HouseholdMemberTaxed {
+          -- member: member
+          -- tax: tax_amount
+        }
+
+      declaration scope S:
+        output result content list of HouseholdMemberTaxed
+
+      scope S:
+        definition result equals
+        individual_tax_amount of
+          [ HouseholdMember { -- birthdate: |2000-01-01| -- revenue: $10000 };
+            HouseholdMember { -- birthdate: |2000-01-02| -- revenue: $1000 };
+            HouseholdMember { -- birthdate: |2000-01-02| -- revenue: $100 } ],
+          $300
+    }
+}
+
+#[test]
+fn prorata_syntax() {
+    // Catala: taxes $270.27, $27.03, $2.70
+    let out = prorata_syntax::s(&prorata_syntax::SIn {}).unwrap();
+    let taxes: Vec<Money> = out.result.iter().map(|m| m.tax.clone()).collect();
+    assert_eq!(taxes, vec![Money::from_cents(27_027), Money::from_cents(2_703), Money::from_cents(270)]);
+}
+
+#[test]
+fn prorata2() {
+    // derived: errors spread along the way; the parts still sum to the amount.
+    let weights = vec![Money::from_cents(1_000_000), Money::from_cents(100_000), Money::from_cents(10_000)];
+    let parts = prorata_external::prorata2(Money::from_cents(30_000), weights).unwrap();
+    let sum: i64 = parts.iter().map(|m| i64::try_from(m.cents().clone()).unwrap()).sum();
+    assert_eq!(sum, 30_000);
+}
+
+/// tests/modules/good/external_use.catala_en
+mod external_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Prorata_external as Ext
+
+      declaration scope S:
+        internal weights content list of money
+        output result1 content list of money
+        output result2 content list of money
+
+      scope S:
+        definition weights equals [$4;$1;$1;$4;$1;$1]
+        definition result1 equals Ext.prorata of $10, weights
+        assertion sum money of result1 = $10
+        definition result2 equals Ext.prorata2 of $10, weights
+        assertion sum money of result2 = $10
+    }
+}
+
+#[test]
+fn external_use() {
+    let cents = |v: &[i64]| v.iter().map(|c| Money::from_cents(*c)).collect::<Vec<_>>();
+    let out = external_use::s(&external_use::SIn {}).unwrap();
+    // Catala: result1 = [$3.33; $0.83; $0.83; $3.33; $0.83; $0.85]
+    assert_eq!(out.result1, cents(&[333, 83, 83, 333, 83, 85]));
+    // Catala: result2 = [$3.33; $0.83; $0.83; $3.34; $0.84; $0.83]
+    assert_eq!(out.result2, cents(&[333, 83, 83, 334, 84, 83]));
+}
+
+/// tests/modules/good/dictionnary_ext.catala_en: an external module with an
+/// abstract type, written in Rust here after Catala's
+/// tests/modules/good/ocaml/dictionnary_ext.ml.
+mod dictionnary_ext {
+    use rustala::runtime::ops::{Compare, Equal, Site};
+    use rustala::{rustala, Error, Integer, Money};
+    use std::collections::BTreeMap;
+
+    rustala! {
+      > Module Dictionnary_ext external
+
+      metadata {
+        declaration type Dictionnary: external
+        declaration empty content Dictionnary
+        declaration store content Dictionnary
+          depends on dict content Dictionnary,
+                     key content integer,
+                     value content money
+        declaration find content optional of money
+          depends on dict content Dictionnary,
+                     key content integer
+      }
+    }
+
+    #[derive(Clone, Debug, PartialEq, Default)]
+    pub struct Dictionnary(BTreeMap<Integer, Money>);
+
+    impl Equal for Dictionnary {
+        fn equal(&self, other: &Self, _: Site) -> Result<bool, Error> {
+            Ok(self == other)
+        }
+    }
+
+    impl Compare for Dictionnary {
+        fn compare(&self, other: &Self, _: Site) -> Result<std::cmp::Ordering, Error> {
+            Ok(self.0.iter().cmp(other.0.iter()))
+        }
+    }
+
+    pub fn empty() -> Result<Dictionnary, Error> {
+        Ok(Dictionnary::default())
+    }
+
+    pub fn store(dict: Dictionnary, key: Integer, value: Money) -> Result<Dictionnary, Error> {
+        let mut dict = dict;
+        dict.0.insert(key, value);
+        Ok(dict)
+    }
+
+    pub fn find(dict: Dictionnary, key: Integer) -> Result<Option<Money>, Error> {
+        Ok(dict.0.get(&key).cloned())
+    }
+}
+
+/// tests/modules/good/dictionnary_use.catala_en
+mod dictionnary_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Dictionnary_ext as Dict
+
+      declaration scope S:
+        internal dict content Dict.Dictionnary
+        output o content (optional of money, optional of money, optional of money)
+
+      declaration dict_of_list content Dict.Dictionnary
+        depends on bindings content list of (integer, money)
+        equals
+        combine all (k, v) among bindings in dict initially Dict.empty
+          with Dict.store of dict, k, v
+
+      scope S:
+        definition dict equals dict_of_list of [
+          (1, $10);
+          (2, $12);
+          (3, $14);
+          (4, $22);
+          (5, $11);
+          (6, $7);
+          (12, $1)
+        ]
+        definition o equals ((Dict.find of dict, 3), (Dict.find of dict, 7), (Dict.find of dict, 1))
+    }
+}
+
+#[test]
+fn dictionnary_use() {
+    // derived (Catala records no output): keys 3 and 1 are stored, 7 is not.
+    let out = dictionnary_use::s(&dictionnary_use::SIn {}).unwrap();
+    assert_eq!(out.o, (Some(Money::from_cents(1_400)), None, Some(Money::from_cents(1_000))));
+}
+
+/// tests/typing/good/abstract.catala_en
+mod abstract_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Dictionnary_ext
+
+      metadata {
+        declaration scope S:
+          context output foo content list of Dictionnary_ext.Dictionnary
+          output bar content integer
+      }
+
+      scope S:
+        definition foo equals []
+        definition bar equals 1
+    }
+}
+
+#[test]
+fn abstract_use() {
+    // Catala: foo = [], bar = 1
+    let out = abstract_use::s(&abstract_use::SIn { foo: None }).unwrap();
+    assert!(out.foo.is_empty());
+    assert_eq!(out.bar, 1.into());
 }
