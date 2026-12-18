@@ -7,5 +7,5 @@ pub mod lit;
 pub mod ops;
 pub mod values;
 
-pub use default::{resolve, Definition, Error, Group, SourceInfo};
+pub use default::{resolve, resolve_optional, Definition, Error, Group, SourceInfo};
 pub use values::{Decimal, Integer, Money};

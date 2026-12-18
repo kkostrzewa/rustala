@@ -1,0 +1,11 @@
+error: Scope Toto has no input variable bar.
+  --> tests/compile_fail/scope_call_not_input.rs:15:51
+   |
+15 |     definition fizz equals output of Toto with {--bar: 1 }
+   |                                                   ^^^
+
+error: Scope Toto declared here
+ --> tests/compile_fail/scope_call_not_input.rs:4:21
+  |
+4 |   declaration scope Toto:
+  |                     ^^^^

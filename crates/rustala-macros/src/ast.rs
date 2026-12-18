@@ -76,6 +76,24 @@ pub enum VarKind {
     Output,
 }
 
+impl ScopeVar {
+    /// Part of the scope's result, so callers can read it.
+    pub fn is_output(&self) -> bool {
+        self.kind == VarKind::Output || self.input_output
+    }
+
+    /// Something a caller may supply: an input or a `context` variable.
+    pub fn is_settable(&self) -> bool {
+        self.kind == VarKind::Input || self.context
+    }
+
+    /// An input the caller must supply. An input `condition` is false when
+    /// not supplied, as in Catala.
+    pub fn is_required(&self) -> bool {
+        self.kind == VarKind::Input && !self.condition
+    }
+}
+
 #[derive(Clone)]
 pub struct ScopeVar {
     pub kind: VarKind,
@@ -83,6 +101,8 @@ pub struct ScopeVar {
     pub context: bool,
     /// Declared as `condition`: a boolean that is false unless a rule says otherwise.
     pub condition: bool,
+    /// `input output`: an input that is also part of the scope's result.
+    pub input_output: bool,
     pub name: Ident,
     pub ty: Type,
 }
@@ -92,6 +112,15 @@ pub struct ScopeDecl {
     pub docs: Vec<String>,
     pub name: Ident,
     pub vars: Vec<ScopeVar>,
+    pub subscopes: Vec<SubScope>,
+}
+
+/// `name scope Callee` in a scope declaration, or `output name scope Callee`:
+/// the scope calls `Callee` once, with inputs given by `definition name.x ...`.
+pub struct SubScope {
+    pub name: Ident,
+    pub scope: Ident,
+    pub output: bool,
 }
 
 /// `scope Name: definition ...`, with the law text written above it.
@@ -106,6 +135,8 @@ pub struct ScopeBlock {
 pub struct Def {
     pub label: Option<Ident>,
     pub exception: Option<Exception>,
+    /// `definition sub.x ...`: an input of the sub-scope `sub`.
+    pub subscope: Option<Ident>,
     pub variable: Ident,
     pub condition: Option<Expr>,
     pub consequence: Expr,
@@ -163,6 +194,12 @@ pub enum Expr {
     TestPattern(Box<Expr>, Vec<Pattern>, Option<Box<Expr>>, Span),
     /// `impossible`: evaluating it is an error.
     Impossible(Span),
+    /// `let x equals e in body`.
+    Let(Ident, Box<Expr>, Box<Expr>),
+    /// `Name { -- field: e ... }`: a structure, or the result of a scope.
+    StructLit(Ident, Vec<(Ident, Expr)>),
+    /// `output of Scope [with { -- x: e ... }]`. The span covers `output of Scope`.
+    ScopeCall(Ident, Vec<(Ident, Expr)>, Span),
 }
 
 /// A constructor as written: `Case` or `Enum.Case`.
@@ -204,6 +241,36 @@ pub struct Arm {
 }
 
 impl Expr {
+    /// Names of the scopes this expression calls with `output of`.
+    pub fn scope_calls<'a>(&'a self, out: &mut Vec<(&'a Ident, Span)>) {
+        if let Expr::ScopeCall(scope, _, span) = self {
+            out.push((scope, *span));
+        }
+        for child in self.children() {
+            child.scope_calls(out);
+        }
+    }
+
+    fn children(&self) -> Vec<&Expr> {
+        match self {
+            Expr::Integer(..)
+            | Expr::Decimal(..)
+            | Expr::Percent(..)
+            | Expr::Money(..)
+            | Expr::Bool(..)
+            | Expr::Impossible(..)
+            | Expr::Var(_) => vec![],
+            Expr::Field(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) => vec![b],
+            Expr::Binary(_, a, b, _) | Expr::Let(_, a, b) => vec![a, b],
+            Expr::If(c, a, b) => vec![c, a, b],
+            Expr::Tuple(items, _) => items.iter().collect(),
+            Expr::StructLit(_, fields) | Expr::ScopeCall(_, fields, _) => fields.iter().map(|(_, e)| e).collect(),
+            Expr::Constructor(_, content) => content.iter().map(|b| b.as_ref()).collect(),
+            Expr::Match(s, arms, _) => std::iter::once(s.as_ref()).chain(arms.iter().map(|a| &a.body)).collect(),
+            Expr::TestPattern(s, _, c, _) => std::iter::once(s.as_ref()).chain(c.iter().map(|b| b.as_ref())).collect(),
+        }
+    }
+
     /// Names of the scope variables this expression reads.
     pub fn variables<'a>(&'a self, out: &mut Vec<&'a Ident>) {
         self.free_variables(&mut Vec::new(), out)
@@ -235,6 +302,15 @@ impl Expr {
                 b.free_variables(bound, out);
             }
             Expr::Tuple(items, _) => items.iter().for_each(|e| e.free_variables(bound, out)),
+            Expr::StructLit(_, fields) | Expr::ScopeCall(_, fields, _) => {
+                fields.iter().for_each(|(_, e)| e.free_variables(bound, out))
+            }
+            Expr::Let(name, value, body) => {
+                value.free_variables(bound, out);
+                bound.push(name);
+                body.free_variables(bound, out);
+                bound.pop();
+            }
             Expr::Constructor(_, content) => {
                 if let Some(content) = content {
                     content.free_variables(bound, out)

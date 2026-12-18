@@ -176,6 +176,13 @@ pub fn resolve<T>(variable: &'static str, root: &Group<'_, T>) -> Result<T, Erro
     }
 }
 
+/// Evaluate a variable's definition tree; `None` if nothing applies. Used for
+/// a sub-scope's `context` variable, where the sub-scope's own definitions
+/// apply unless one of the caller's does.
+pub fn resolve_optional<T>(variable: &'static str, root: &Group<'_, T>) -> Result<Option<T>, Error> {
+    Ok(root.evaluate(variable)?.map(|(value, _)| value))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

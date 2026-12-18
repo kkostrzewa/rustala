@@ -2,18 +2,20 @@
 //!
 //! Source: https://github.com/CatalaLang/catala (Apache-2.0), commit
 //! a7142e887b2e3d72ea75768249263248944abc54, folders `tests/exception`,
-//! `tests/default`, `tests/enum`, and the division tests in `tests/arithmetic`,
-//! `tests/dec` and `tests/money`. Each module names the file it ports.
+//! `tests/default`, `tests/enum`, `tests/scope`, the division tests in
+//! `tests/arithmetic`, `tests/dec` and `tests/money`, and the sub-scope tests
+//! in `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`.
+//! Each module names the file it ports.
 //!
 //! Assertions marked "Catala:" check the result recorded in that file's
 //! `catala test-scope` output. Assertions marked "derived:" check inputs the
 //! Catala test does not run; their expected values are worked out by hand
 //! from Catala's rules.
 //!
-//! Catala tests that call a scope from a `#[test]` scope (`f scope Foo`,
-//! `definition f.y equals 2`) are ported as Rust calls with the same inputs,
-//! since Rustala has no scope calls yet. Programs Catala rejects before
-//! running are in `compile_fail/catala_*.rs`.
+//! Rustala has no `assertion` yet, so a Catala `assertion e` is ported as
+//! `output assertion_holds content boolean` with `definition assertion_holds
+//! equals e`, and the test checks that it is true. Programs Catala rejects
+//! before running are in `compile_fail/catala_*.rs`.
 
 use rustala::runtime::Error;
 use rustala::{rustala, Decimal, Integer, Money};
@@ -183,6 +185,14 @@ mod groups_of_exceptions {
         exception intermediate definition x under condition
           y = 5
         consequence equals 5
+
+      declaration scope Test:
+        f scope Foo
+        output x content integer
+
+      scope Test:
+        definition f.y equals 2
+        definition x equals f.x
     }
 
     fn x_for(y: i64) -> Result<rustala::Integer, Error> {
@@ -191,7 +201,7 @@ mod groups_of_exceptions {
 
     #[test]
     fn catala() {
-        assert_eq!(x_for(2).unwrap(), 2.into());
+        assert_eq!(test(&TestIn {}).unwrap().x, 2.into());
     }
 
     #[test]
@@ -338,19 +348,29 @@ mod unsorted_unlabeled_exceptions {
 
 /// tests/exception/good/context_with_default.catala_en
 ///
-/// Catala's `Bar` overrides `foo.x` under a condition that never holds, so
-/// `Foo`'s own rule applies; here the caller passes no override.
+/// `Bar` overrides `foo.x` under a condition that never holds, so `Foo`'s
+/// own rule applies.
 mod context_with_default {
     use super::*;
     rustala! {
       declaration scope Foo:
         context output x condition
+
+      declaration scope Bar:
+        foo scope Foo
+        output assertion_holds content boolean
+
       scope Foo:
         rule x fulfilled
+
+      scope Bar:
+        rule foo.x under condition 1 = 2 consequence fulfilled
+        definition assertion_holds equals foo.x
     }
 
     #[test]
     fn catala() {
+        assert!(bar(&BarIn {}).unwrap().assertion_holds);
         assert!(foo(&FooIn { x: None }).unwrap().x);
     }
 
@@ -442,16 +462,22 @@ mod undef_internal {
     use super::*;
     rustala! {
       declaration scope A:
-        context x content integer
+        input x content integer
         internal y content integer
         output z content integer
       scope A:
         definition z equals x
+
+      declaration scope Test:
+        output a scope A
+
+      scope Test:
+        definition a.x equals 42
     }
 
     #[test]
     fn catala() {
-        assert_eq!(a(&AIn { x: Some(42.into()) }).unwrap().z, 42.into());
+        assert_eq!(test(&TestIn {}).unwrap().a, A { z: 42.into() });
     }
 }
 
@@ -550,6 +576,12 @@ mod multi_same_result {
         definition taux
         under condition case > 5
         consequence equals 40% // <- and this one conflict when case = 6
+
+      declaration scope Test:
+        output a scope A
+
+      scope Test:
+        definition a.case equals 6
     }
 
     fn taux_for(case: i64) -> Result<Decimal, Error> {
@@ -558,7 +590,7 @@ mod multi_same_result {
 
     #[test]
     fn catala() {
-        assert_eq!(conflict_lines(taux_for(6).unwrap_err()).len(), 2);
+        assert_eq!(conflict_lines(test(&TestIn {}).unwrap_err()).len(), 2);
     }
 
     #[test]
@@ -1138,5 +1170,491 @@ mod division_by_zero {
         assert_eq!(line_of(int(&IntIn {}).map(|o| o.i)), "definition i equals 1 / 0");
         assert_eq!(line_of(dec(&DecIn {}).map(|o| o.i)), "definition i equals 1.0 / 0.0");
         assert_eq!(line_of(money(&MoneyIn {}).map(|o| o.i)), "definition i equals $10.0 / $0.0");
+    }
+}
+
+/// tests/scope/good/art191_fix_record_name_confusion.catala_en. Catala only
+/// typechecks it; derived: `ScopeB.a` is `scopeA.a`, true.
+mod art191_fix_record_name_confusion {
+    use super::*;
+    rustala! {
+      declaration scope ScopeA:
+        output a content boolean
+
+      declaration scope ScopeB:
+        output a content boolean
+        scopeA scope ScopeA
+
+      scope ScopeA:
+        definition a equals true
+
+      scope ScopeB:
+        definition a equals scopeA.a
+    }
+
+    #[test]
+    fn derived() {
+        assert!(scope_b(&ScopeBIn {}).unwrap().a);
+    }
+}
+
+/// tests/scope/good/grand_parent_caller.catala_en
+mod grand_parent_caller {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        context output x content integer
+
+      declaration scope B:
+        a scope A
+        context output y1 content integer
+        context output y2 content integer
+
+      declaration scope C:
+        b scope B
+        context output z1 content integer
+        context output z2 content integer
+
+      scope A:
+        definition x equals 0
+
+      scope B:
+        definition a.x equals y1
+        definition y1 equals 1
+        definition y2 equals a.x
+
+      scope C:
+        definition b.y1 equals z1
+        definition z1 equals 2
+        definition z2 equals b.y2
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(a(&AIn { x: None }).unwrap().x, 0.into());
+        let out = b(&BIn { y1: None, y2: None }).unwrap();
+        assert_eq!((out.y1, out.y2), (1.into(), 1.into()));
+        let out = c(&CIn { z1: None, z2: None }).unwrap();
+        assert_eq!((out.z1, out.z2), (2.into(), 2.into()));
+    }
+}
+
+/// tests/scope/good/local_capture_subscope.catala_en, scope `S`: a local
+/// variable named like a sub-scope hides it.
+mod local_capture_subscope {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output ao content integer
+
+      declaration scope S:
+        a scope A
+        output so content integer
+
+      scope A:
+        definition ao equals 99
+
+      scope S:
+        definition so equals
+            let a equals A { -- ao: 42 } in
+            a.ao
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(s(&SIn {}).unwrap().so, 42.into());
+    }
+}
+
+/// tests/scope/good/local_capture_subscope.catala_en, scope `S2`: two
+/// sub-scopes of the same scope get their own inputs. Catala does not run
+/// it; derived from the definitions.
+mod local_capture_subscope_2 {
+    use super::*;
+    rustala! {
+      declaration scope A2:
+        input output io content integer
+        output x content integer
+
+      declaration scope S2:
+        a scope A2
+        b scope A2
+        output c1 content integer
+        output c2 content integer
+
+      scope A2:
+        definition x equals 0
+
+      scope S2:
+        definition a.io equals 1
+        definition b.io equals 2
+        definition c1 equals a.io
+        definition c2 equals b.io
+    }
+
+    #[test]
+    fn derived() {
+        let out = s2(&S2In {}).unwrap();
+        assert_eq!((out.c1, out.c2), (1.into(), 2.into()));
+    }
+}
+
+/// tests/scope/good/out_sub_scope.catala_en
+mod out_sub_scope {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        input i content integer
+        output o content integer
+        input output io content integer
+
+      declaration scope B:
+        output a scope A
+        output b content integer
+
+      scope A:
+        definition o equals i
+
+      scope B:
+        definition a.i equals 99
+        definition a.io equals 100
+        definition b equals a.o
+    }
+
+    #[test]
+    fn catala() {
+        let out = b(&BIn {}).unwrap();
+        assert_eq!(out.a, A { o: 99.into(), io: 100.into() });
+        assert_eq!(out.b, 99.into());
+    }
+}
+
+/// tests/scope/good/scope_call.catala_en
+mod scope_call {
+    use super::*;
+    rustala! {
+      declaration scope SubFoo:
+        input x content integer
+        input y content integer
+        output z1 content integer
+        output z2 content integer
+
+      declaration scope Foo:
+        output example content integer
+
+      scope SubFoo:
+        definition z1 equals x + y
+        definition z2 equals x - y
+
+      scope Foo:
+        definition example equals
+          if true or false then
+            let results_foo equals output of SubFoo with { -- x: 1 -- y: 2 } in
+            results_foo.z1 + 1 * (output of SubFoo with { -- x: 10 -- y: 20 }).z2
+          else 0
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(foo(&FooIn {}).unwrap().example, (-7).into());
+    }
+}
+
+/// tests/scope/good/scope_call2.catala_en: `output of` without `with`, and
+/// overriding a `context` variable.
+mod scope_call2 {
+    use super::*;
+    rustala! {
+      declaration scope Toto:
+        context bar content integer
+        output foo content integer
+
+      scope Toto:
+        definition bar equals 1
+        definition foo equals 1212 + bar
+
+      declaration scope Titi:
+        output fizz content Toto
+        output fuzz content Toto
+        toto scope Toto
+
+      scope Titi:
+        definition toto.bar equals 44
+        definition fizz equals output of Toto
+        definition fuzz equals output of Toto with {--bar: 111}
+    }
+
+    #[test]
+    fn catala() {
+        let out = titi(&TitiIn {}).unwrap();
+        assert_eq!(out.fizz, Toto { foo: 1213.into() });
+        assert_eq!(out.fuzz, Toto { foo: 1323.into() });
+    }
+}
+
+/// tests/scope/good/scope_struct.catala_en: building a scope's result as a
+/// structure.
+mod scope_struct {
+    use super::*;
+    rustala! {
+      declaration scope SubFoo:
+        input x content integer
+        input y content integer
+        output z1 content integer
+        output z2 content integer
+
+      declaration scope Foo:
+        output example content SubFoo
+
+      scope SubFoo:
+        definition z1 equals x + y
+        definition z2 equals x - y
+
+      scope Foo:
+        definition example equals
+            let results_foo equals output of SubFoo with { -- x: 1 -- y: 2 } in
+            SubFoo {
+              -- z1: results_foo.z1 + 1
+              -- z2: results_foo.z2 + 1
+            }
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(foo(&FooIn {}).unwrap().example, SubFoo { z1: 4.into(), z2: 0.into() });
+    }
+}
+
+/// tests/scope/good/sub_scope.catala_en
+mod sub_scope {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        context output a content integer
+        context output b content boolean
+        context output a_base content integer
+
+      declaration scope B:
+        context output a content integer
+        context output b content boolean
+        scopeA scope A
+        scopeAbis scope A
+
+      scope A:
+        definition a_base equals 1
+        definition a equals -1
+        definition b equals a > 0
+
+      scope B:
+        definition a equals 42
+        definition b equals scopeA.b
+        definition scopeA.a under condition a > 0 consequence equals scopeAbis.a_base
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { a: None, b: None, a_base: None }).unwrap();
+        assert_eq!((out.a, out.b, out.a_base), ((-1).into(), false, 1.into()));
+        let out = b(&BIn { a: None, b: None }).unwrap();
+        assert_eq!((out.a, out.b), (42.into(), true));
+    }
+
+    #[test]
+    fn derived() {
+        // When the caller's definition of `scopeA.a` does not apply, `A`'s own does.
+        let out = b(&BIn { a: Some(0.into()), b: None }).unwrap();
+        assert!(!out.b);
+    }
+}
+
+/// tests/scope/good/sub_sub_scope.catala_en
+mod sub_sub_scope {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        context output x content integer
+        context output u content boolean
+
+      declaration scope B:
+        a1 scope A
+        a2 scope A
+        context output y content integer
+
+      declaration scope C:
+        a scope A
+        b scope B
+        context output z content integer
+
+      scope A:
+       definition x equals 0
+       definition u equals true
+
+      scope B:
+        definition a2.x under condition a1.u consequence equals 1
+        definition y under condition a2.x = 1 consequence equals 1
+        definition y under condition a2.x + 1 = 2 consequence equals 1
+
+      scope C:
+        definition a.x equals 2
+        definition b.y equals 3
+        definition z equals 2
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, u: None }).unwrap();
+        assert_eq!((out.x, out.u), (0.into(), true));
+        assert_eq!(b(&BIn { y: None }).unwrap().y, 1.into());
+        assert_eq!(c(&CIn { z: None }).unwrap().z, 2.into());
+    }
+}
+
+/// tests/io/good/subscope.catala_en
+mod io_subscope {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        context a content integer
+        input b content integer
+        output c content integer
+        internal d content integer
+
+      declaration scope B:
+        a scope A
+        output assertion_holds content boolean
+
+      scope A:
+        definition a equals 0
+        definition c equals b + d
+        definition d equals 1 + a
+
+      scope B:
+        definition a.b equals 2
+        definition assertion_holds equals a.c = 3
+    }
+
+    #[test]
+    fn catala() {
+        assert!(b(&BIn {}).unwrap().assertion_holds);
+    }
+}
+
+/// tests/io/good/condition_only_input.catala_en: an input `condition` the
+/// caller does not define is false.
+mod condition_only_input {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        input x condition
+        output y content integer
+
+      declaration scope B:
+        a scope A
+        output assertion_holds content boolean
+
+      scope A:
+        definition y equals if x then 0 else 1
+
+      scope B:
+        definition assertion_holds equals a.y = 1
+    }
+
+    #[test]
+    fn catala() {
+        assert!(b(&BIn {}).unwrap().assertion_holds);
+    }
+}
+
+/// tests/struct/good/nested3.catala_en
+mod struct_nested3 {
+    use super::*;
+    rustala! {
+      declaration structure S:
+        data x content integer
+        data y content boolean
+
+      declaration structure T:
+        data a content S
+        data b content S
+
+      declaration scope A:
+        context output t content T
+
+      declaration scope B:
+        context output t content T
+        a scope A
+        context output out content integer
+
+      scope A:
+        definition t equals T {
+          -- a : S {
+            -- x : 0
+            -- y : false
+          }
+          -- b : S {
+            -- x : 1
+            -- y : true
+          }
+        }
+
+      scope B:
+        definition t equals a.t
+        definition out equals if t.a.y then t.a.x else (if t.b.y then t.b.x else 42)
+    }
+
+    #[test]
+    fn catala() {
+        let t = T { a: S { x: 0.into(), y: false }, b: S { x: 1.into(), y: true } };
+        assert_eq!(a(&AIn { t: None }).unwrap().t, t);
+        let out = b(&BIn { t: None, out: None }).unwrap();
+        assert_eq!((out.t, out.out), (t, 1.into()));
+    }
+}
+
+/// tests/trace/good/scopecall.catala_en, without the trace.
+mod trace_scopecall {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        input i content integer
+        output r content integer
+
+      scope S:
+        definition r equals
+          if 42 > 42 then
+            -i
+          else
+            i
+
+      declaration scope T:
+        output result content integer
+
+      scope T:
+        definition result equals (output of S with { -- i : 123 }).r
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(t(&TIn {}).unwrap().result, 123.into());
+    }
+}
+
+/// tests/name_resolution/good/let_in2.catala_en: `let` shadows.
+mod let_in2 {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        context output a content boolean
+
+      scope S:
+         definition a equals
+          let a equals false in
+          let a equals a or true in
+          a
+    }
+
+    #[test]
+    fn catala() {
+        assert!(s(&SIn { a: None }).unwrap().a);
     }
 }

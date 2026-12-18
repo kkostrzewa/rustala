@@ -17,7 +17,7 @@ const KEYWORDS: &[&str] = &[
     "declaration", "structure", "scope", "data", "content", "input", "internal", "output", "context",
     "label", "exception", "definition", "rule", "under", "condition", "consequence", "equals", "fulfilled",
     "if", "then", "else", "and", "or", "not", "true", "false", "enumeration", "match", "with", "pattern",
-    "anything", "impossible",
+    "anything", "impossible", "let", "in", "of",
 ];
 
 fn peek_kw(input: ParseStream, kw: &str) -> bool {
@@ -280,23 +280,42 @@ fn parse_scope_decl(input: ParseStream, docs: Vec<String>) -> Result<ScopeDecl> 
     let name = name(input, "a scope name")?;
     input.parse::<Token![:]>()?;
     let mut vars = Vec::new();
+    let mut subscopes = Vec::new();
     loop {
-        let (kind, context) = if peek_kw(input, "input") {
+        // `sub scope Callee` and `output sub scope Callee`.
+        let fork = input.fork();
+        let output = peek_kw(&fork, "output") && kw(&fork, "output").is_ok();
+        if self::name(&fork, "").is_ok() && peek_kw(&fork, "scope") {
+            if output {
+                kw(input, "output")?;
+            }
+            let sub = self::name(input, "a sub-scope name")?;
+            kw(input, "scope")?;
+            let scope = self::name(input, "a scope name")?;
+            subscopes.push(SubScope { name: sub, scope, output });
+            continue;
+        }
+        let (kind, context, input_output) = if peek_kw(input, "input") {
             kw(input, "input")?;
-            (VarKind::Input, false)
+            if peek_kw(input, "output") {
+                kw(input, "output")?;
+                (VarKind::Input, false, true)
+            } else {
+                (VarKind::Input, false, false)
+            }
         } else if peek_kw(input, "internal") {
             kw(input, "internal")?;
-            (VarKind::Internal, false)
+            (VarKind::Internal, false, false)
         } else if peek_kw(input, "output") {
             kw(input, "output")?;
-            (VarKind::Output, false)
+            (VarKind::Output, false, false)
         } else if peek_kw(input, "context") {
             kw(input, "context")?;
             if peek_kw(input, "output") {
                 kw(input, "output")?;
-                (VarKind::Output, true)
+                (VarKind::Output, true, false)
             } else {
-                (VarKind::Internal, true)
+                (VarKind::Internal, true, false)
             }
         } else {
             break;
@@ -309,9 +328,9 @@ fn parse_scope_decl(input: ParseStream, docs: Vec<String>) -> Result<ScopeDecl> 
             kw(input, "content")?;
             (parse_type(input)?, false)
         };
-        vars.push(ScopeVar { kind, context, condition, name: var, ty });
+        vars.push(ScopeVar { kind, context, condition, input_output, name: var, ty });
     }
-    Ok(ScopeDecl { docs, name, vars })
+    Ok(ScopeDecl { docs, name, vars, subscopes })
 }
 
 fn parse_scope_block(input: ParseStream, docs: Vec<String>) -> Result<ScopeBlock> {
@@ -353,7 +372,12 @@ fn parse_def(input: ParseStream) -> Result<Def> {
     } else {
         kw(input, "definition")?;
     }
-    let variable = name(input, "a variable name")?;
+    let mut variable = name(input, "a variable name")?;
+    let mut subscope = None;
+    if input.peek(Token![.]) {
+        input.parse::<Token![.]>()?;
+        subscope = Some(std::mem::replace(&mut variable, name(input, "a variable of the sub-scope")?));
+    }
     let condition = if peek_kw(input, "under") {
         kw(input, "under")?;
         kw(input, "condition")?;
@@ -377,7 +401,7 @@ fn parse_def(input: ParseStream) -> Result<Def> {
         kw(input, "equals")?;
         parse_expr(input)?
     };
-    Ok(Def { label, exception, variable, condition, consequence, span })
+    Ok(Def { label, exception, subscope, variable, condition, consequence, span })
 }
 
 // Expressions, loosest binding first: or, and, not, comparison, + -, * /, unary minus, field access.
@@ -391,6 +415,15 @@ fn parse_expr(input: ParseStream) -> Result<Expr> {
         kw(input, "else")?;
         let otherwise = parse_expr(input)?;
         return Ok(Expr::If(Box::new(condition), Box::new(then), Box::new(otherwise)));
+    }
+    if peek_kw(input, "let") {
+        kw(input, "let")?;
+        let local = name(input, "a variable name")?;
+        kw(input, "equals")?;
+        let value = parse_expr(input)?;
+        kw(input, "in")?;
+        let body = parse_expr(input)?;
+        return Ok(Expr::Let(local, Box::new(value), Box::new(body)));
     }
     parse_or(input)
 }
@@ -570,6 +603,24 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
     if peek_kw(input, "impossible") {
         return Ok(Expr::Impossible(kw(input, "impossible")?));
     }
+    if peek_kw(input, "output") {
+        let start = kw(input, "output")?;
+        kw(input, "of")?;
+        let scope = name(input, "a scope name")?;
+        let span = start.join(scope.span()).unwrap_or(start);
+        let fork = input.fork();
+        let args = if kw(&fork, "with").is_ok() && fork.peek(syn::token::Brace) {
+            kw(input, "with")?;
+            parse_fields(input)?
+        } else {
+            Vec::new()
+        };
+        return Ok(Expr::ScopeCall(scope, args, span));
+    }
+    if peek_uident(input) && input.peek2(syn::token::Brace) {
+        let name = Ident::parse_any(input)?;
+        return Ok(Expr::StructLit(name, parse_fields(input)?));
+    }
     if peek_uident(input) {
         let constructor = parse_constructor(input)?;
         let content = if peek_kw(input, "content") {
@@ -601,6 +652,20 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
         return Ok(Expr::Var(name(input, "an expression")?));
     }
     Err(input.error("expected an expression"))
+}
+
+/// `{ -- field: e -- field: e }`.
+fn parse_fields(input: ParseStream) -> Result<Vec<(Ident, Expr)>> {
+    let content;
+    syn::braced!(content in input);
+    let mut fields = Vec::new();
+    while !content.is_empty() {
+        alt(&content)?;
+        let field = name(&content, "a field name")?;
+        content.parse::<Token![:]>()?;
+        fields.push((field, parse_expr(&content)?));
+    }
+    Ok(fields)
 }
 
 /// An unsuffixed numeric literal: digits, optionally with a decimal point.
