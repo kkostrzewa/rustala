@@ -16,10 +16,10 @@ use crate::ast::*;
 const KEYWORDS: &[&str] = &[
     "declaration", "structure", "scope", "data", "content", "input", "internal", "output", "context",
     "label", "exception", "definition", "rule", "under", "condition", "consequence", "equals", "fulfilled",
-    "if", "then", "else", "and", "or", "not", "true", "false", "enumeration", "match", "with", "pattern",
+    "if", "then", "else", "and", "or", "xor", "not", "true", "false", "enumeration", "match", "with", "pattern",
     "anything", "impossible", "let", "in", "of", "depends", "year", "month", "day", "assertion",
     "contains", "sum", "for", "all", "exists", "among", "combine", "to", "such", "that", "sort",
-    "maximum", "minimum", "is", "initially",
+    "maximum", "minimum", "is", "initially", "but", "replace", "state",
 ];
 
 /// Whether the next identifiers are `words`, as for Catala's tokens of
@@ -52,7 +52,7 @@ fn peek_kw(input: ParseStream, kw: &str) -> bool {
 fn peek_alt(input: ParseStream) -> bool {
     let Some((first, rest)) = input.cursor().punct() else { return false };
     first.as_char() == '-'
-        && first.spacing() == proc_macro2::Spacing::Joint
+        && (first.spacing() == proc_macro2::Spacing::Joint || crate::modules::in_interface())
         && rest.punct().is_some_and(|(second, _)| second.as_char() == '-')
 }
 
@@ -118,36 +118,191 @@ fn doc_lines(attrs: &[Attribute]) -> Result<Vec<String>> {
     Ok(lines)
 }
 
+/// `Alias.` (or `Alias.Inner.` through the modules that one uses), when the
+/// next names are modules: the module they lead to, consumed.
+fn module_prefix(input: ParseStream) -> Result<Option<String>> {
+    let mut module: Option<String> = None;
+    while let Some((ident, _)) = input.cursor().ident() {
+        if !input.peek2(Token![.]) {
+            break;
+        }
+        let Some(real) = crate::modules::resolve_alias(module.as_deref(), &ident.to_string()) else { break };
+        Ident::parse_any(input)?;
+        input.parse::<Token![.]>()?;
+        module = Some(real);
+    }
+    Ok(module)
+}
+
+/// A name, possibly qualified by a module: `S` or `Mod.S`.
+fn qualified_name(input: ParseStream, what: &str) -> Result<Ident> {
+    match module_prefix(input)? {
+        Some(module) => crate::modules::mangle_public(&module, &Ident::parse_any(input)?),
+        None => name(input, what),
+    }
+}
+
+/// A module's `> Using` directives and declarations.
+type Interface = (Vec<(Ident, Ident)>, Vec<String>, Vec<Item>);
+
+/// `> Word`, as Catala writes module directives.
+fn peek_directive(input: ParseStream, word: &str) -> bool {
+    let fork = input.fork();
+    fork.parse::<Token![>]>().is_ok() && peek_kw(&fork, word)
+}
+
+/// `> Using Name [as Alias]` directives.
+fn parse_usings(input: ParseStream) -> Result<Vec<(Ident, Ident)>> {
+    let mut usings = Vec::new();
+    while peek_directive(input, "Using") {
+        input.parse::<Token![>]>()?;
+        kw(input, "Using")?;
+        let real = Ident::parse_any(input)?;
+        let alias = if input.peek(Token![as]) {
+            input.parse::<Token![as]>()?;
+            Ident::parse_any(input)?
+        } else {
+            real.clone()
+        };
+        usings.push((real, alias));
+    }
+    Ok(usings)
+}
+
 impl Parse for Program {
     fn parse(input: ParseStream) -> Result<Self> {
-        // `//!` comments: the document's preamble. Accepted and not used yet.
-        doc_lines(&input.call(Attribute::parse_inner)?)?;
-        let mut items = Vec::new();
-        while !input.is_empty() {
-            let docs = doc_lines(&input.call(Attribute::parse_outer)?)?;
-            if peek_kw(input, "declaration") {
-                kw(input, "declaration")?;
-                if peek_kw(input, "structure") {
-                    items.push(Item::Structure(parse_structure(input, docs)?));
-                } else if peek_kw(input, "enumeration") {
-                    items.push(Item::Enumeration(parse_enumeration(input, docs)?));
-                } else if peek_kw(input, "scope") {
-                    items.push(Item::ScopeDecl(parse_scope_decl(input, docs)?));
-                } else if input.cursor().ident().is_some() {
-                    items.push(Item::TopDef(parse_topdef(input, docs)?));
-                } else {
-                    return Err(input.error(
-                        "expected `structure`, `enumeration`, `scope` or the name of a top-level definition after `declaration`",
-                    ));
-                }
-            } else if peek_kw(input, "scope") {
-                items.push(Item::ScopeBlock(parse_scope_block(input, docs)?));
-            } else {
-                return Err(input.error("expected `declaration` or `scope`"));
+        use crate::modules::MODULES;
+        MODULES.with(|m| m.borrow_mut().aliases.clear());
+        // `@interface Name { ... }`: declarations of a module, put in front
+        // of the block by that module's `__rustala_interface!`.
+        let mut raw_interfaces: Vec<(Ident, proc_macro2::TokenStream)> = Vec::new();
+        while input.peek(Token![@]) {
+            let at = input.parse::<Token![@]>()?;
+            let word = Ident::parse_any(input)?;
+            let name = Ident::parse_any(input)?;
+            let group: proc_macro2::Group = input.parse()?;
+            if !raw_interfaces.iter().any(|(n, _)| *n == name) {
+                let mut tokens = quote::quote!(#at #word #name);
+                tokens.extend(std::iter::once(proc_macro2::TokenTree::Group(group)));
+                raw_interfaces.push((name, tokens));
             }
         }
-        Ok(Program { items })
+        let mut imports = Vec::new();
+        let mut interfaces = proc_macro2::TokenStream::new();
+        for (name, tokens) in &raw_interfaces {
+            interfaces.extend(tokens.clone());
+            let group = tokens.clone().into_iter().last().unwrap();
+            let proc_macro2::TokenTree::Group(group) = group else { unreachable!() };
+            // Tokens that went through `macro_rules!` may have lost the
+            // spacing that tells `--` from `- -`; interfaces have no `- -`.
+            MODULES.with(|m| m.borrow_mut().in_interface = true);
+            let parsed = syn::parse::Parser::parse2(
+                |input: ParseStream| -> Result<Interface> {
+                    let usings = parse_usings(input)?;
+                    // `> Private a b c`: names declared but not exported.
+                    let mut private = Vec::new();
+                    if peek_directive(input, "Private") {
+                        input.parse::<Token![>]>()?;
+                        kw(input, "Private")?;
+                        while input.peek(syn::token::Bracket) {
+                            let content;
+                            syn::bracketed!(content in input);
+                            private.push(Ident::parse_any(&content)?.to_string());
+                        }
+                    }
+                    Ok((usings, private, parse_items(input, &mut Vec::new())?))
+                },
+                group.stream(),
+            );
+            MODULES.with(|m| m.borrow_mut().in_interface = false);
+            let (usings, private, items) = parsed?;
+            MODULES.with(|m| {
+                let mut m = m.borrow_mut();
+                m.module_aliases.insert(name.to_string(), usings.iter().map(|(r, a)| (a.to_string(), r.to_string())).collect());
+                m.private.insert(name.to_string(), private.iter().cloned().collect());
+            });
+            imports.push(Import { module: name.clone(), items: crate::modules::mangle_import(name, items), private });
+        }
+        // `//!` comments: the document's preamble. Accepted and not used yet.
+        doc_lines(&input.call(Attribute::parse_inner)?)?;
+        let mut module = None;
+        let mut external = false;
+        if peek_directive(input, "Module") {
+            input.parse::<Token![>]>()?;
+            kw(input, "Module")?;
+            module = Some(Ident::parse_any(input)?);
+            if peek_kw(input, "external") {
+                kw(input, "external")?;
+                external = true;
+            }
+        }
+        let usings = parse_usings(input)?;
+        let missing = usings.iter().map(|(real, _)| real).find(|real| !raw_interfaces.iter().any(|(n, _)| n == *real)).cloned();
+        if missing.is_some() {
+            input.parse::<proc_macro2::TokenStream>()?;
+            return Ok(Program { items: Vec::new(), module, external, usings, imports, interfaces, missing, public: Vec::new() });
+        }
+        MODULES.with(|m| m.borrow_mut().aliases = usings.iter().map(|(r, a)| (a.to_string(), r.to_string())).collect());
+        let mut public = Vec::new();
+        let items = parse_items(input, &mut public)?;
+        Ok(Program { items, module, external, usings, imports, interfaces, missing, public })
     }
+}
+
+/// The name an item declares, if any.
+pub fn declared_name(item: &Item) -> Option<&Ident> {
+    match item {
+        Item::Structure(s) => Some(&s.name),
+        Item::Enumeration(e) => Some(&e.name),
+        Item::ScopeDecl(d) => Some(&d.name),
+        Item::TopDef(t) => Some(&t.name),
+        Item::ScopeBlock(_) => None,
+    }
+}
+
+/// Items, and in `public` the names declared inside `metadata { ... }`:
+/// Catala's ```catala-metadata blocks, the part of a module others can use.
+fn parse_items(input: ParseStream, public: &mut Vec<String>) -> Result<Vec<Item>> {
+    let mut items = Vec::new();
+    while !input.is_empty() {
+        if peek_kw(input, "metadata") && input.peek2(syn::token::Brace) {
+            kw(input, "metadata")?;
+            let content;
+            syn::braced!(content in input);
+            let inner = parse_items(&content, public)?;
+            public.extend(inner.iter().filter_map(declared_name).map(|n| n.to_string()));
+            items.extend(inner);
+            continue;
+        }
+        let docs = doc_lines(&input.call(Attribute::parse_outer)?)?;
+        if peek_kw(input, "declaration") {
+            kw(input, "declaration")?;
+            if peek_kw(input, "structure") {
+                items.push(Item::Structure(parse_structure(input, docs)?));
+            } else if peek_kw(input, "type") {
+                kw(input, "type")?;
+                let name = name(input, "a type name")?;
+                input.parse::<Token![:]>()?;
+                kw(input, "external")?;
+                items.push(Item::Structure(StructDecl { docs, name, fields: Vec::new(), external: true }));
+            } else if peek_kw(input, "enumeration") {
+                items.push(Item::Enumeration(parse_enumeration(input, docs)?));
+            } else if peek_kw(input, "scope") {
+                items.push(Item::ScopeDecl(parse_scope_decl(input, docs)?));
+            } else if input.cursor().ident().is_some() {
+                items.push(Item::TopDef(parse_topdef(input, docs)?));
+            } else {
+                return Err(input.error(
+                    "expected `structure`, `enumeration`, `scope` or the name of a top-level definition after `declaration`",
+                ));
+            }
+        } else if peek_kw(input, "scope") {
+            items.push(Item::ScopeBlock(parse_scope_block(input, docs)?));
+        } else {
+            return Err(input.error("expected `declaration`, `scope` or `metadata { ... }`"));
+        }
+    }
+    Ok(items)
 }
 
 thread_local! {
@@ -190,7 +345,18 @@ fn parse_type(input: ParseStream) -> Result<Type> {
         });
         return Ok(Type::Var(Ident::new(&format!("anything_{n}"), span)));
     }
-    let ident = name(input, "a type")?;
+    if let Some((first, _)) = input.cursor().ident() {
+        if crate::builtins::is_module(&first.to_string()) && input.peek2(Token![.]) {
+            let ident = name(input, "a type")?;
+            input.parse::<Token![.]>()?;
+            let ty = name(input, "a type")?;
+            return match crate::builtins::stdlib_type(&ident.to_string(), &ty.to_string()) {
+                Some(internal) => Ok(Type::Named(Ident::new(&internal.to_string(), ty.span()))),
+                None => Err(syn::Error::new(ty.span(), format!("`{ident}.{ty}` is not a type of Catala's standard library that rustala supports"))),
+            };
+        }
+    }
+    let ident = qualified_name(input, "a type")?;
     Ok(match ident.to_string().as_str() {
         "integer" => Type::Integer,
         "decimal" => Type::Decimal,
@@ -198,7 +364,10 @@ fn parse_type(input: ParseStream) -> Result<Type> {
         "boolean" => Type::Boolean,
         "date" => Type::Date,
         "duration" => Type::Duration,
-        _ => Type::Named(ident),
+        _ => match crate::builtins::eponymous_struct(&ident) {
+            Some(internal) => Type::Named(internal),
+            None => Type::Named(ident),
+        },
     })
 }
 
@@ -251,9 +420,15 @@ fn parse_topdef(input: ParseStream, docs: Vec<String>) -> Result<TopDef> {
     }
     kw(input, "content")?;
     let ty = parse_content(input)?;
+    // `declaration x content t` alone: a signature, defined elsewhere in the
+    // block (Catala puts it in the metadata to export only the signature).
+    if !peek_kw(input, "equals") {
+        let span = name.span();
+        return Ok(TopDef { docs, name, ty, body: Expr::Impossible(span, None), signature: true });
+    }
     kw(input, "equals")?;
     let body = parse_expr(input)?;
-    Ok(TopDef { docs, name, ty, body })
+    Ok(TopDef { docs, name, ty, body, signature: false })
 }
 
 fn parse_structure(input: ParseStream, docs: Vec<String>) -> Result<StructDecl> {
@@ -267,7 +442,7 @@ fn parse_structure(input: ParseStream, docs: Vec<String>) -> Result<StructDecl> 
         kw(input, "content")?;
         fields.push((field, parse_content(input)?));
     }
-    Ok(StructDecl { docs, name, fields })
+    Ok(StructDecl { docs, name, fields, external: false })
 }
 
 fn parse_enumeration(input: ParseStream, docs: Vec<String>) -> Result<EnumDecl> {
@@ -302,9 +477,32 @@ fn constructor_name(input: ParseStream) -> Result<Ident> {
     Ident::parse_any(input)
 }
 
-/// `Case` or `Enum.Case`.
+/// `Case`, `Enum.Case` or `Module.Enum.Case`.
 fn parse_constructor(input: ParseStream) -> Result<Constructor> {
+    if let Some(module) = module_prefix(input)? {
+        let enumeration = crate::modules::mangle_public(&module, &constructor_name(input)?)?;
+        input.parse::<Token![.]>()?;
+        return Ok(Constructor { enumeration: Some(enumeration), case: constructor_name(input)? });
+    }
     let first = constructor_name(input)?;
+    if crate::builtins::is_module(&first.to_string()) && input.peek(Token![.]) {
+        let fork = input.fork();
+        fork.parse::<Token![.]>()?;
+        if constructor_name(&fork).is_ok() && fork.peek(Token![.]) {
+            input.parse::<Token![.]>()?;
+            let enumeration: Ident = Ident::parse_any(input)?;
+            input.parse::<Token![.]>()?;
+            let case = constructor_name(input)?;
+            let Some(internal) = crate::builtins::enum_type(&first.to_string(), &enumeration.to_string()) else {
+                return Err(syn::Error::new(
+                    enumeration.span(),
+                    format!("`{first}.{enumeration}` is not an enumeration of Catala's standard library that rustala supports"),
+                ));
+            };
+            let internal = Ident::new(&internal.to_string(), enumeration.span());
+            return Ok(Constructor { enumeration: Some(internal), case });
+        }
+    }
     if input.peek(Token![.]) {
         let fork = input.fork();
         fork.parse::<Token![.]>()?;
@@ -398,7 +596,7 @@ fn parse_scope_decl(input: ParseStream, docs: Vec<String>) -> Result<ScopeDecl> 
             }
             let sub = self::name(input, "a sub-scope name")?;
             kw(input, "scope")?;
-            let scope = self::name(input, "a scope name")?;
+            let scope = qualified_name(input, "a scope name")?;
             subscopes.push(SubScope { name: sub, scope, output });
             continue;
         }
@@ -435,7 +633,12 @@ fn parse_scope_decl(input: ParseStream, docs: Vec<String>) -> Result<ScopeDecl> 
             kw(input, "content")?;
             (parse_content(input)?, false)
         };
-        vars.push(ScopeVar { kind, context, condition, input_output, name: var, ty });
+        let mut states = Vec::new();
+        while peek_kw(input, "state") {
+            kw(input, "state")?;
+            states.push(self::name(input, "a state name")?);
+        }
+        vars.push(ScopeVar { kind, context, condition, input_output, name: var, ty, states, state_of: None });
     }
     Ok(ScopeDecl { docs, name, vars, subscopes })
 }
@@ -526,6 +729,12 @@ fn parse_def(input: ParseStream) -> Result<Def> {
     } else {
         None
     };
+    let state = if peek_kw(input, "state") {
+        kw(input, "state")?;
+        Some(name(input, "a state name")?)
+    } else {
+        None
+    };
     let condition = if peek_kw(input, "under") {
         kw(input, "under")?;
         kw(input, "condition")?;
@@ -549,7 +758,7 @@ fn parse_def(input: ParseStream) -> Result<Def> {
         kw(input, "equals")?;
         parse_expr(input)?
     };
-    Ok(Def { label, exception, subscope, variable, params, condition, consequence, span })
+    Ok(Def { label, exception, subscope, variable, params, state, condition, consequence, span })
 }
 
 // Expressions, loosest binding first: or, and, not, comparison, + -, * /,
@@ -588,22 +797,52 @@ fn parse_expr(input: ParseStream) -> Result<Expr> {
     parse_or(input)
 }
 
-fn parse_or(input: ParseStream) -> Result<Expr> {
-    let mut left = parse_and(input)?;
-    while peek_kw(input, "or") && !peek_words(input, &["or", "if", "list", "empty"]) {
-        let span = kw(input, "or")?;
-        left = Expr::Binary(BinOp::Or, Box::new(left), Box::new(parse_and(input)?), span);
+/// The logical operator that comes next, if any: `and` (not `and then`),
+/// `or` (not `or if list empty`) or `xor`.
+fn peek_logical(input: ParseStream) -> Option<BinOp> {
+    if peek_kw(input, "and") && !peek_words(input, &["and", "then"]) {
+        Some(BinOp::And)
+    } else if peek_kw(input, "or") && !peek_words(input, &["or", "if", "list", "empty"]) {
+        Some(BinOp::Or)
+    } else if peek_kw(input, "xor") {
+        Some(BinOp::Xor)
+    } else {
+        None
     }
-    Ok(left)
 }
 
-fn parse_and(input: ParseStream) -> Result<Expr> {
-    let mut left = parse_and_operand(input)?;
-    while peek_kw(input, "and") && !peek_words(input, &["and", "then"]) {
-        let span = kw(input, "and")?;
-        left = Expr::Binary(BinOp::And, Box::new(left), Box::new(parse_and_operand(input)?), span);
+/// `a and b and c`, `a or b`, `a xor b`. As in Catala, `and`, `or` and `xor`
+/// have the same precedence, and mixing them needs parentheses.
+fn parse_or(input: ParseStream) -> Result<Expr> {
+    let first = parse_and_operand(input)?;
+    let mut rest = Vec::new();
+    let mut first_op: Option<(BinOp, Span)> = None;
+    while let Some(op) = peek_logical(input) {
+        let span = Ident::parse_any(input)?.span();
+        match &first_op {
+            Some((first, first_span)) if *first != op => {
+                let mut err = syn::Error::new(span, "Mixing `and`, `or` and `xor` needs parentheses to say which comes first");
+                err.combine(syn::Error::new(*first_span, "the other operator"));
+                return Err(err);
+            }
+            Some(_) => {}
+            None => first_op = Some((op, span)),
+        }
+        rest.push((span, parse_and_operand(input)?));
     }
-    Ok(left)
+    let Some((op, _)) = first_op else { return Ok(first) };
+    // Right-associative, as in Catala: `a and (b and c)`.
+    let mut operands = vec![first];
+    let mut spans = Vec::new();
+    for (span, e) in rest {
+        spans.push(span);
+        operands.push(e);
+    }
+    let mut right = operands.pop().unwrap();
+    while let (Some(left), Some(span)) = (operands.pop(), spans.pop()) {
+        right = Expr::Binary(op, Box::new(left), Box::new(right), span);
+    }
+    Ok(right)
 }
 
 /// In `e with pattern C content x and x > 1`, everything after `and` can read
@@ -613,7 +852,7 @@ fn parse_and_operand(input: ParseStream) -> Result<Expr> {
     if let Expr::TestPattern(_, patterns, condition @ None, _) = &mut operand {
         if patterns.iter().any(|p| !p.binding.names().is_empty()) && peek_kw(input, "and") && !peek_words(input, &["and", "then"]) {
             kw(input, "and")?;
-            *condition = Some(Box::new(parse_and(input)?));
+            *condition = Some(Box::new(parse_or(input)?));
         }
     }
     Ok(operand)
@@ -771,8 +1010,20 @@ fn parse_unary(input: ParseStream) -> Result<Expr> {
                 expr = Expr::TupleIndex(Box::new(expr), index, span);
             }
         } else {
+            // `x.Mod.S.field`: a field named with its structure's module and
+            // name, which Rustala does not need.
+            if module_prefix(input)?.is_some() {
+                constructor_name(input)?;
+                input.parse::<Token![.]>()?;
+            }
             let field = name(input, "a field name")?;
-            expr = Expr::Field(Box::new(expr), field);
+            // `x.S.f`: a capitalized name followed by `.` names the
+            // structure, as fields start with a lowercase letter.
+            if field.to_string().starts_with(char::is_uppercase) && input.peek(Token![.]) {
+                expr = Expr::AsStruct(Box::new(expr), field);
+            } else {
+                expr = Expr::Field(Box::new(expr), field);
+            }
         }
     }
     // `f of a, b`: arguments bind tighter than `*`, as in Catala, so
@@ -786,6 +1037,10 @@ fn parse_unary(input: ParseStream) -> Result<Expr> {
         }
         expr = Expr::Call(Box::new(expr), args, span);
     }
+    while peek_words(input, &["but", "replace"]) {
+        let span = words(input, &["but", "replace"])?;
+        expr = Expr::Replace(Box::new(expr), parse_fields(input)?, span);
+    }
     while peek_kw(input, "contains") {
         let span = kw(input, "contains")?;
         let element = parse_unary(input)?;
@@ -795,6 +1050,11 @@ fn parse_unary(input: ParseStream) -> Result<Expr> {
 }
 
 fn parse_primary(input: ParseStream) -> Result<Expr> {
+    // `x + if c then a else b`: as in Catala, `if` and `let` may be an
+    // operand, and reach as far right as they can.
+    if peek_kw(input, "if") || peek_kw(input, "let") {
+        return parse_expr(input);
+    }
     if input.peek(syn::token::Paren) {
         let span = input.span();
         let content;
@@ -835,7 +1095,7 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
     if peek_kw(input, "output") {
         let start = kw(input, "output")?;
         kw(input, "of")?;
-        let scope = name(input, "a scope name")?;
+        let scope = qualified_name(input, "a scope name")?;
         let span = start.join(scope.span()).unwrap_or(start);
         let fork = input.fork();
         let args = if kw(&fork, "with").is_ok() && fork.peek(syn::token::Brace) {
@@ -864,11 +1124,46 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
     if input.peek(Token![|]) && !input.peek(Token![||]) {
         return parse_date(input);
     }
+    // `Mod.x`, `Mod.Struct { ... }`, `Mod.Enum.Case`: names from a module.
+    {
+        let fork = input.fork();
+        if module_prefix(&fork)?.is_some() {
+            if fork.cursor().ident().is_some_and(|(i, _)| is_uident(&i)) {
+                let fork2 = input.fork();
+                module_prefix(&fork2)?;
+                Ident::parse_any(&fork2)?;
+                if fork2.peek(syn::token::Brace) {
+                    let name = qualified_name(input, "a structure")?;
+                    return Ok(Expr::StructLit(name, parse_fields(input)?));
+                }
+                let constructor = parse_constructor(input)?;
+                let content = if peek_kw(input, "content") {
+                    kw(input, "content")?;
+                    Some(Box::new(parse_unary(input)?))
+                } else {
+                    None
+                };
+                return Ok(Expr::Constructor(constructor, content));
+            }
+            return Ok(Expr::Var(qualified_name(input, "a name")?));
+        }
+    }
     // `Date.get_year`: a function of the standard library.
     if input.cursor().ident().is_some_and(|(i, _)| crate::builtins::is_module(&i.to_string())) && input.peek2(Token![.]) {
         let fork = input.fork();
         let module = Ident::parse_any(&fork)?;
         fork.parse::<Token![.]>()?;
+        // `Period.Period { -- begin: ... }`: a structure of the standard library.
+        if peek_uident(&fork) && fork.peek2(syn::token::Brace) {
+            let name = Ident::parse_any(&fork)?;
+            if let Some(internal) = crate::builtins::stdlib_type(&module.to_string(), &name.to_string()) {
+                Ident::parse_any(input)?;
+                input.parse::<Token![.]>()?;
+                Ident::parse_any(input)?;
+                let internal = Ident::new(&internal.to_string(), name.span());
+                return Ok(Expr::StructLit(internal, parse_fields(input)?));
+            }
+        }
         if fork.cursor().ident().is_some_and(|(i, _)| !is_uident(&i)) {
             input.parse::<Ident>()?;
             input.parse::<Token![.]>()?;
@@ -878,6 +1173,7 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
     }
     if peek_uident(input) && input.peek2(syn::token::Brace) {
         let name = Ident::parse_any(input)?;
+        let name = crate::builtins::eponymous_struct(&name).unwrap_or(name);
         return Ok(Expr::StructLit(name, parse_fields(input)?));
     }
     if peek_uident(input) {
@@ -918,7 +1214,12 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
         return Ok(Expr::Bool(false, kw(input, "false")?));
     }
     if input.cursor().ident().is_some() {
-        return Ok(Expr::Var(name(input, "an expression")?));
+        let var = name(input, "an expression")?;
+        if peek_kw(input, "state") {
+            kw(input, "state")?;
+            return Ok(Expr::State(var, name(input, "a state name")?));
+        }
+        return Ok(Expr::Var(var));
     }
     Err(input.error("expected an expression"))
 }

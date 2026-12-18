@@ -1,0 +1,11 @@
+error: This identifier is not a state declared for variable foo.
+  --> tests/compile_fail/catala_state_unknown_state.rs:12:26
+   |
+12 |     definition foo state basz equals foo + 1
+   |                          ^^^^
+
+error: Variable declaration
+ --> tests/compile_fail/catala_state_unknown_state.rs:5:12
+  |
+5 |     output foo content integer
+  |            ^^^

@@ -7,8 +7,10 @@
 //! in `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`,
 //! and the top-level definition tests of `tests/name_resolution`, `tests/trace`,
 //! `tests/scope` and `tests/func`, the date tests of `tests/date`,
-//! `tests/typing/good/overload`, `tests/name_resolution/good/keywords` and
-//! `tests/stdlib/date`, and the assertion tests of `tests/assertions`,
+//! `tests/typing/good/overload`, `tests/name_resolution/good/keywords`,
+//! `tests/stdlib/date`, `tests/stdlib/monthyear`, `tests/stdlib/period`,
+//! `tests/stdlib/money`, `tests/stdlib/rational` and
+//! `tests/date/good/jour_de_la_semaine`, and the assertion tests of `tests/assertions`,
 //! `tests/trace`, `tests/dec` and `tests/money`, and the list tests of
 //! `tests/array`, `tests/tuples`, `tests/stdlib/list` and `tests/func`, and the
 //! polymorphism (`anything of type t`) tests of `tests/typing`.
@@ -2831,51 +2833,46 @@ mod keywords {
     }
 }
 
-/// tests/stdlib/date.catala_en: the assertions on functions of the `Date`
-/// module, each group ported as an output. Not ported: `all_months`,
-/// `integer_to_month`, `month_to_integer` (lists and `Date.Month`) and
-/// `day_of_week`.
+/// tests/stdlib/date.catala_en, as is.
 mod stdlib_date {
     use super::*;
+    use rustala::runtime::stdlib::date::Month;
     rustala! {
       declaration scope Tunit:
         output d1 content date
         output d2 content date
         output d3 content date
-        output min_max content boolean
-        output add_sub content boolean
-        output ymd content boolean
-        output month_ends content boolean
-        output year_ends content boolean
-        output old_enough content boolean
-        output young_enough content boolean
+
+        output all_months content list of Date.Month
 
       scope Tunit:
         definition d1 equals |2000-01-01|
         definition d2 equals |2010-06-06|
         definition d3 equals |2020-12-31|
 
-        definition min_max equals
-          Date.min of d1, d2 = d1 and Date.min of d2, d3 = d2
-          and Date.max of d1, d2 = d2 and Date.max of d2, d3 = d3
+        // min/max
+        assertion Date.min of d1, d2 = d1 and Date.min of d2, d3 = d2
+        assertion Date.max of d1, d2 = d2 and Date.max of d2, d3 = d3
 
-        definition add_sub equals
-          Date.add_round_down of |2026-05-31|, 1 month = |2026-06-30|
-          and Date.add_round_down of |2000-02-29|, 1 year = |2001-02-28|
-          and Date.add_round_up of |2026-05-31|, 1 month = |2026-07-01|
-          and Date.add_round_up of |2000-02-29|, 1 year = |2001-03-01|
-          and Date.sub_round_down of |2026-05-31|, 1 month = |2026-04-30|
-          and Date.sub_round_down of |2000-02-29|, 1 year = |1999-02-28|
-          and Date.sub_round_up of |2026-05-31|, 1 month = |2026-05-01|
-          and Date.sub_round_up of |2000-02-29|, 1 year = |1999-03-01|
+        // add/sub
+        assertion Date.add_round_down of |2026-05-31|, 1 month = |2026-06-30|
+        assertion Date.add_round_down of |2000-02-29|, 1 year = |2001-02-28|
+        assertion Date.add_round_up of |2026-05-31|, 1 month = |2026-07-01|
+        assertion Date.add_round_up of |2000-02-29|, 1 year = |2001-03-01|
+        assertion Date.sub_round_down of |2026-05-31|, 1 month = |2026-04-30|
+        assertion Date.sub_round_down of |2000-02-29|, 1 year = |1999-02-28|
+        assertion Date.sub_round_up of |2026-05-31|, 1 month = |2026-05-01|
+        assertion Date.sub_round_up of |2000-02-29|, 1 year = |1999-03-01|
 
-        definition ymd equals
+        // to_ymd/get_(year|month|day)
+        assertion
           Date.to_year_month_day of d1 = (2000, 01, 01)
           and Date.get_year of d2 = 2010
           and Date.get_month of d3 = 12
           and Date.get_day of d2 = 6
 
-        definition month_ends equals
+        // (first|last)_day_of_month
+        assertion
           Date.first_day_of_month of d1 = |2000-01-01|
           and Date.first_day_of_month of d2 = |2010-06-01|
           and Date.first_day_of_month of d3 = |2020-12-01|
@@ -2884,7 +2881,8 @@ mod stdlib_date {
           and Date.last_day_of_month of d3 = |2020-12-31|
           and Date.last_day_of_month of |2000-02-01| = |2000-02-29|
 
-        definition year_ends equals
+        // (first|last)_day_of_year
+        assertion
           Date.first_day_of_year of d1 = |2000-01-01|
           and Date.first_day_of_year of d2 = |2010-01-01|
           and Date.first_day_of_year of d3 = |2020-01-01|
@@ -2892,33 +2890,548 @@ mod stdlib_date {
           and Date.last_day_of_year of d2 = |2010-12-31|
           and Date.last_day_of_year of d3 = |2020-12-31|
 
-        definition old_enough equals
+        // Months
+        definition all_months equals
+          [ January; February; March; April; May; June; July; August; September; October; November; December ]
+
+        assertion (map each i among [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10; 11; 12 ] to Date.integer_to_month of i) = all_months
+        assertion (map each i among all_months to Date.month_to_integer of i) = [ 1; 2; 3; 4; 5; 6; 7; 8; 9; 10; 11; 12 ]
+
+        // is_old_enough_*
+        assertion
           Date.is_old_enough_rounding_down of |2000-06-01|, 24 year, |2024-06-15| = true
           and Date.is_old_enough_rounding_down of |2000-06-01|, 24 year, |2024-05-15| = false
           and Date.is_old_enough_rounding_down of |2000-01-31|, 1 month, |2000-02-29| = true
-          and Date.is_old_enough_rounding_up of |2000-06-01|, 24 year, |2024-06-15| = true
+        assertion
+          Date.is_old_enough_rounding_up of |2000-06-01|, 24 year, |2024-06-15| = true
           and Date.is_old_enough_rounding_up of |2000-06-01|, 24 year, |2024-05-15| = false
           and Date.is_old_enough_rounding_up of |2000-01-31|, 1 month, |2000-02-29| = false
 
-        definition young_enough equals
+        // is_young_enough_*
+        assertion
           Date.is_young_enough_rounding_down of |2000-06-01|, 24 year, |2024-06-15| = false
           and Date.is_young_enough_rounding_down of |2000-06-01|, 24 year, |2024-05-15| = true
           and Date.is_young_enough_rounding_down of |2000-01-31|, 1 month, |2000-02-29| = false
-          and Date.is_young_enough_rounding_up of |2000-06-01|, 24 year, |2024-06-15| = false
+        assertion
+          Date.is_young_enough_rounding_up of |2000-06-01|, 24 year, |2024-06-15| = false
           and Date.is_young_enough_rounding_up of |2000-06-01|, 24 year, |2024-05-15| = true
           and Date.is_young_enough_rounding_up of |2000-01-31|, 1 month, |2000-02-29| = true
+
+        // day of week
+        assertion
+          Date.day_of_week of |2025-12-31| = Wednesday
+          and Date.day_of_week of |2026-01-01| = Thursday
+          and Date.day_of_week of |1930-09-11| = Thursday
     }
 
     #[test]
     fn catala() {
         let out = tunit(&TunitIn {}).unwrap();
-        assert!(out.min_max, "min/max");
-        assert!(out.add_sub, "add/sub");
-        assert!(out.ymd, "to_ymd/get_(year|month|day)");
-        assert!(out.month_ends, "(first|last)_day_of_month");
-        assert!(out.year_ends, "(first|last)_day_of_year");
-        assert!(out.old_enough, "is_old_enough_*");
-        assert!(out.young_enough, "is_young_enough_*");
+        // derived: the months in order.
+        assert_eq!(out.all_months.len(), 12);
+        assert_eq!(out.all_months[0], Month::January);
+        assert_eq!(out.all_months[11], Month::December);
+    }
+}
+
+/// derived from tests/stdlib/date.catala_en: `Date.integer_to_month` fails, as
+/// in Catala, with the invalid date `|-1--1--1|` out of 1 to 12.
+mod stdlib_date_integer_to_month_error {
+    use super::*;
+    rustala! {
+      declaration scope T:
+        input i content integer
+        output m content Date.Month
+        output n content integer
+        output is_june content boolean
+
+      scope T:
+        definition m equals Date.integer_to_month of i
+        definition n equals Date.month_to_integer of m
+        definition is_june equals
+          match m with pattern
+          -- Date.Month.June: true
+          -- anything: false
+    }
+
+    #[test]
+    fn derived() {
+        let out = t(&TIn { i: 6.into() }).unwrap();
+        assert_eq!(out.n, 6.into());
+        assert!(out.is_june);
+        for i in [0, 13, -1] {
+            match t(&TIn { i: i.into() }).unwrap_err() {
+                Error::InvalidDate { year, month, day, .. } => {
+                    assert_eq!((year, month, day), ((-1).into(), (-1).into(), (-1).into()))
+                }
+                other => panic!("expected an invalid date, got {other:?}"),
+            }
+        }
+    }
+}
+
+/// tests/date/good/jour_de_la_semaine.catala_fr, in English: `Date.Day_of_week`
+/// is `Date.Jour_de_la_semaine` and `Date.day_of_week` is
+/// `Date.jour_de_la_semaine`.
+mod jour_de_la_semaine {
+    use super::*;
+    use rustala::runtime::stdlib::date::DayOfWeek;
+    rustala! {
+      declaration scope S:
+        output monday content Date.Day_of_week
+        output tuesday content Date.Day_of_week
+        output wednesday content Date.Day_of_week
+        output saturday content Date.Day_of_week
+        output sunday content Date.Day_of_week
+
+      scope S:
+        definition monday equals Date.day_of_week of |2026-03-23|
+        definition tuesday equals Date.day_of_week of |2026-03-24|
+        definition wednesday equals Date.day_of_week of |2026-03-25|
+        definition saturday equals Date.day_of_week of |2026-03-28|
+        definition sunday equals Date.day_of_week of |2026-03-29|
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn {}).unwrap();
+        assert_eq!(out.monday, DayOfWeek::Monday);
+        assert_eq!(out.tuesday, DayOfWeek::Tuesday);
+        assert_eq!(out.wednesday, DayOfWeek::Wednesday);
+        assert_eq!(out.saturday, DayOfWeek::Saturday);
+        assert_eq!(out.sunday, DayOfWeek::Sunday);
+        // Catala prints them by name.
+        assert_eq!(out.monday.to_string(), "Monday");
+    }
+}
+
+/// tests/stdlib/monthyear.catala_en, as is.
+mod stdlib_monthyear {
+    use super::*;
+    use rustala::runtime::stdlib::date::Month;
+    rustala! {
+      declaration scope Tunit:
+        output my1 content MonthYear.MonthYear
+        output my2 content MonthYear.MonthYear
+        output my3 content MonthYear.MonthYear
+
+      scope Tunit:
+
+        // MonthYears
+
+        definition my1 equals MonthYear.from_date of |2000-01-01|
+        definition my2 equals MonthYear.from_date of |2010-06-06|
+        definition my3 equals MonthYear.from_date of |2020-12-31|
+
+        assertion
+          my1.year_number = 2000
+          and my1.month_name = Date.Month.January
+          and my2.year_number = 2010
+          and my2.month_name = Date.Month.June
+          and my3.year_number = 2020
+          and my3.month_name = Date.Month.December
+
+        // (first|last)_day_of_month
+        assertion
+          MonthYear.first_day_of_month of my1 = |2000-01-01|
+          and MonthYear.first_day_of_month of my2 = |2010-06-01|
+          and MonthYear.first_day_of_month of my3 = |2020-12-01|
+          and MonthYear.last_day_of_month of my1 = |2000-01-31|
+          and MonthYear.last_day_of_month of my2 = |2010-06-30|
+          and MonthYear.last_day_of_month of my3 = |2020-12-31|
+
+        // is_(before|after|in)_the_month
+        assertion
+          not (MonthYear.is_before_the_month of my2, |2060-10-10|)
+          and not (MonthYear.is_before_the_month of my2, |2010-06-01|)
+          and (MonthYear.is_before_the_month of my2, |2010-05-10|)
+        assertion
+          MonthYear.is_after_the_month of my2, |2060-10-10|
+          and not (MonthYear.is_after_the_month of my2, |2010-06-01|)
+          and not (MonthYear.is_after_the_month of my2, |2010-05-10|)
+        assertion
+          not (MonthYear.is_in_the_month of my2, |2060-10-10|)
+          and (MonthYear.is_in_the_month of my2, |2010-06-01|)
+          and (MonthYear.is_in_the_month of my2, |2010-06-30|)
+          and not (MonthYear.is_in_the_month of my2, |2010-05-10|)
+
+        // is_(before|after)_the_month
+        assertion
+          not (MonthYear.is_before_the_month of my2, |2060-10-10|)
+          and not (MonthYear.is_before_the_month of my2, |2010-06-01|)
+          and MonthYear.is_before_the_month of my2, |2010-05-10|
+        assertion
+          MonthYear.is_after_the_month of my2, |2060-10-10|
+          and not (MonthYear.is_after_the_month of my2, |2010-06-01|)
+          and not (MonthYear.is_after_the_month of my2, |2010-05-10|)
+        assertion
+          not (MonthYear.is_in_the_month of my2, |2060-10-10|)
+          and MonthYear.is_in_the_month of my2, |2010-06-01|
+          and MonthYear.is_in_the_month of my2, |2010-06-30|
+          and not (MonthYear.is_in_the_month of my2, |2010-05-10|)
+
+        // is_(after|before)_the_(previous|next)_of_month
+        assertion
+          not (MonthYear.is_before_or_during_month of my2, |2060-10-10|)
+          and not (MonthYear.is_before_or_during_month of my2, |2010-07-01|)
+          and MonthYear.is_before_or_during_month of my2, |2010-06-30|
+          and MonthYear.is_before_or_during_month of my2, |2010-06-01|
+          and MonthYear.is_before_or_during_month of my2, |2010-05-10|
+        assertion
+          MonthYear.is_during_or_after_month of my2, |2060-10-10|
+          and MonthYear.is_during_or_after_month of my2, |2010-06-01|
+          and MonthYear.is_during_or_after_month of my2, |2010-06-30|
+          and not (MonthYear.is_during_or_after_month of my2, |2010-05-10|)
+          and not (MonthYear.is_during_or_after_month of my2, |2010-05-31|)
+    }
+
+    #[test]
+    fn catala() {
+        let out = tunit(&TunitIn {}).unwrap();
+        assert_eq!(out.my2.year_number, 2010.into());
+        assert_eq!(out.my2.month_name, Month::June);
+    }
+}
+
+fn period(begin: &str, end: &str) -> rustala::runtime::stdlib::period::Period {
+    rustala::runtime::stdlib::period::Period { begin: date(begin), end: date(end) }
+}
+
+/// tests/stdlib/period.catala_en, as is. The expected lists are Catala's.
+mod stdlib_period {
+    use super::*;
+    rustala! {
+      declaration mk_p
+        content Period
+        depends on b content date, e content date
+        equals
+          Period { -- begin: b -- end: e }
+
+      declaration scope Tunit:
+        output p_one_day content Period
+        output p_bad content Period.Period
+        output p_succ_one_day content Period
+        output p_in_succ_one_day content Period
+        output p_from_month_and_year content Period
+        output p_from_year content Period
+
+      scope Tunit:
+        definition p_one_day equals mk_p of (|2020-01-01|, |2020-01-01|)
+        assertion (Period.valid of p_one_day and Period.duration of p_one_day = 1 day)
+
+        definition p_bad equals mk_p of (|2020-01-02|, |2020-01-01|)
+        assertion (not (Period.valid of p_bad))
+
+        definition p_succ_one_day equals mk_p of (|2020-01-02|, |2020-01-03|)
+        assertion (Period.valid of p_succ_one_day)
+        assertion (Period.are_adjacent of p_one_day, p_succ_one_day)
+        assertion ((Period.intersection of p_one_day, p_succ_one_day) with pattern Absent)
+        assertion (Period.join of p_one_day, p_succ_one_day = mk_p of |2020-01-01|, |2020-01-03|)
+        assertion (Period.covers of p_one_day, p_succ_one_day = false)
+        assertion (Period.overlaps of p_one_day, p_succ_one_day = false)
+        assertion (Period.is_before of p_succ_one_day, p_one_day.begin = true)
+        assertion (Period.is_after of p_one_day, p_succ_one_day.begin = true)
+        assertion (Period.is_contained of p_succ_one_day, |2020-01-02|)
+
+        definition p_in_succ_one_day equals mk_p of (|2020-01-03|, |2020-01-03|)
+        assertion (
+          Period.valid of p_in_succ_one_day
+          and not (Period.are_adjacent of p_succ_one_day, p_in_succ_one_day)
+          and (
+            (Period.intersection of p_succ_one_day, p_in_succ_one_day)
+            with pattern Present content p
+            and p = (mk_p of |2020-01-03|, |2020-01-03|)
+          )
+          and (Period.join of p_succ_one_day, p_in_succ_one_day = p_succ_one_day)
+          and (Period.covers of p_succ_one_day, p_in_succ_one_day = true)
+          and (Period.overlaps of p_succ_one_day, p_in_succ_one_day = true)
+        )
+
+        assertion (
+          (Period.find_period of [ p_one_day; p_succ_one_day; p_in_succ_one_day ], |2020-01-04|) with pattern Absent
+          and (
+            (
+              Period.find_period of
+                [ p_one_day; p_succ_one_day; p_in_succ_one_day ],
+                |2020-01-03|
+            )
+            with pattern Present content p
+            and p = p_succ_one_day
+          )
+        )
+
+        definition p_from_month_and_year equals Period.of_month_and_year of Date.Month.May, 1968
+        assertion p_from_month_and_year = Period { -- begin: |1968-05-01| -- end: |1968-05-31| }
+
+        definition p_from_year equals Period.of_year of 2002
+        assertion p_from_year = Period { -- begin: |2002-01-01| -- end: |2002-12-31| }
+
+      declaration scope Tsort:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort:
+        definition o1 equals
+          Period.sort_by_date of []
+        definition o2 equals
+          Period.sort_by_date of [ (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, 1) ]
+        definition o3 equals
+          Period.sort_by_date of
+            [
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, 1);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, 2)
+            ]
+        definition o4 equals
+          Period.sort_by_date of
+            [
+              (Period { -- begin: |2020-12-01| -- end: |2020-01-10| }, $7);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, $2);
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, $1);
+              (Period { -- begin: |2020-04-01| -- end: |1999-01-01| }, $3);
+              (Period { -- begin: |2020-06-01| -- end: |2020-01-10| }, $4);
+              (Period { -- begin: |2020-11-01| -- end: |2020-01-10| }, $5);
+              (Period { -- begin: |2020-11-02| -- end: |2020-01-10| }, $6)
+            ]
+        definition o5 equals
+          Period.sort_by_date of
+            [
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-04| }, 1.0);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, 3.0);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, 4.0);
+              (Period.Period { -- begin: |2020-01-01| -- end: |2020-01-03| }, 2.0)
+            ]
+
+      declaration scope Tsplit_by_month:
+        output o1 content list of Period.Period
+        output o2 content list of Period.Period
+        output o3 content list of Period.Period
+        output o4 content list of Period.Period
+        output o5 content list of Period.Period
+        output o6 content list of Period.Period
+
+      scope Tsplit_by_month:
+        definition o1 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-10| -- end: |2020-01-20| }
+        definition o2 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-10| -- end: |2019-12-12| }
+        definition o3 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-01| -- end: |2020-02-01| }
+        definition o4 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-10| -- end: |2020-02-01| }
+        definition o5 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-10| -- end: |2020-04-17| }
+        definition o6 equals
+          Period.split_by_month of Period.Period { -- begin: |2020-01-31| -- end: |2020-04-17| }
+
+      declaration scope Tsplit_by_year:
+        output o1 content list of Period.Period
+        output o2 content list of Period.Period
+        output o3 content list of Period.Period
+        output o4 content list of Period.Period
+        output o5 content list of Period.Period
+        output o6 content list of Period.Period
+
+      scope Tsplit_by_year:
+        definition o1 equals
+          Period.split_by_year of
+            January,
+            Period.Period { -- begin: |2001-10-01| -- end: |2001-12-01| }
+        definition o2 equals
+          Period.split_by_year of
+            January,
+            Period.Period { -- begin: |2001-01-10| -- end: |2000-12-12| }
+        definition o3 equals
+          Period.split_by_year of
+            January,
+            Period.Period { -- begin: |2001-01-01| -- end: |2002-01-01| }
+        definition o4 equals
+          Period.split_by_year of
+            January,
+            Period.Period { -- begin: |2001-10-10| -- end: |2002-01-01| }
+        definition o5 equals
+          Period.split_by_year of
+            January,
+            Period.Period { -- begin: |2001-10-10| -- end: |2008-04-17| }
+        definition o6 equals
+          Period.split_by_year of
+            November,
+            Period.Period { -- begin: |2001-10-10| -- end: |2008-04-17| }
+    }
+
+    #[test]
+    fn unit() {
+        let out = tunit(&TunitIn {}).unwrap();
+        assert_eq!(out.p_from_year, period("2002-01-01", "2002-12-31"));
+    }
+
+    #[test]
+    fn sort() {
+        let out = tsort(&TsortIn {}).unwrap();
+        assert!(out.o1.is_empty());
+        assert_eq!(out.o2, vec![(period("2020-01-01", "2020-01-10"), 1.into())]);
+        assert_eq!(out.o3, vec![(period("2020-01-01", "2020-01-10"), 1.into()), (period("2020-02-01", "2020-01-10"), 2.into())]);
+        let o4: Vec<(rustala::runtime::stdlib::period::Period, String)> =
+            out.o4.iter().map(|(p, m)| (p.clone(), m.to_string())).collect();
+        assert_eq!(o4, vec![(period("2020-01-01", "2020-01-10"), "$" .to_string() + "1.00"), (period("2020-02-01", "2020-01-10"), "$" .to_string() + "2.00"), (period("2020-04-01", "1999-01-01"), "$" .to_string() + "3.00"), (period("2020-06-01", "2020-01-10"), "$" .to_string() + "4.00"), (period("2020-11-01", "2020-01-10"), "$" .to_string() + "5.00"), (period("2020-11-02", "2020-01-10"), "$" .to_string() + "6.00"), (period("2020-12-01", "2020-01-10"), "$" .to_string() + "7.00")]);
+        let o5: Vec<(rustala::runtime::stdlib::period::Period, String)> =
+            out.o5.iter().map(|(p, d)| (p.clone(), d.to_string())).collect();
+        assert_eq!(o5, vec![(period("2020-01-01", "2020-01-04"), "1.0".to_string()), (period("2020-01-01", "2020-01-03"), "2.0".to_string()), (period("2020-02-01", "2020-01-10"), "3.0".to_string()), (period("2020-02-01", "2020-01-10"), "4.0".to_string())]);
+    }
+
+    #[test]
+    fn split_by_month() {
+        let out = tsplit_by_month(&Tsplit_by_monthIn {}).unwrap();
+        assert_eq!(out.o1, vec![period("2020-01-10", "2020-01-20")]);
+        assert!(out.o2.is_empty());
+        assert_eq!(out.o3, vec![period("2020-01-01", "2020-02-01")]);
+        assert_eq!(out.o4, vec![period("2020-01-10", "2020-02-01")]);
+        assert_eq!(out.o5, vec![period("2020-01-10", "2020-01-31"), period("2020-02-01", "2020-02-29"), period("2020-03-01", "2020-03-31"), period("2020-04-01", "2020-04-17")]);
+        assert_eq!(out.o6, vec![period("2020-01-31", "2020-01-31"), period("2020-02-01", "2020-02-29"), period("2020-03-01", "2020-03-31"), period("2020-04-01", "2020-04-17")]);
+    }
+
+    #[test]
+    fn split_by_year() {
+        let out = tsplit_by_year(&Tsplit_by_yearIn {}).unwrap();
+        assert_eq!(out.o1, vec![period("2001-10-01", "2001-12-01")]);
+        assert!(out.o2.is_empty());
+        assert_eq!(out.o3, vec![period("2001-01-01", "2002-01-01")]);
+        assert_eq!(out.o4, vec![period("2001-10-10", "2002-01-01")]);
+        assert_eq!(out.o5, vec![period("2001-10-10", "2001-12-31"), period("2002-01-01", "2002-12-31"), period("2003-01-01", "2003-12-31"), period("2004-01-01", "2004-12-31"), period("2005-01-01", "2005-12-31"), period("2006-01-01", "2006-12-31"), period("2007-01-01", "2007-12-31"), period("2008-01-01", "2008-04-17")]);
+        assert_eq!(out.o6, vec![period("2001-10-10", "2001-10-31"), period("2001-11-01", "2002-10-31"), period("2002-11-01", "2003-10-31"), period("2003-11-01", "2004-10-31"), period("2004-11-01", "2005-10-31"), period("2005-11-01", "2006-10-31"), period("2006-11-01", "2007-10-31"), period("2007-11-01", "2008-04-17")]);
+    }
+}
+
+/// tests/stdlib/money.catala_en, as is.
+mod stdlib_money {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x1 content money
+        output x2 content money
+        output y1 content money
+        output y2 content money
+        output v1 content money
+        output v2 content money
+        output w1 content money
+        output w2 content money
+        output test_values content list of money
+        output truncations content list of money
+        output roundings_by_excess content list of money
+        output roundings_by_default content list of money
+        output roundings_to_decimal content list of money
+
+      scope A:
+        definition x1 equals Money.ceiling of $23554, $20000
+        assertion x1 = $20000
+        definition x2 equals Money.ceiling of $18000, $20000
+        assertion x2 = $18000
+        definition y1 equals Money.floor of $23554, $20000
+        assertion y1 = $23554
+        definition y2 equals Money.floor of $19000, $20000
+        assertion y2 = $20000
+        definition v1 equals Money.in_excess of $23554, $20000
+        assertion v1 = $3554
+        definition v2 equals Money.in_excess of $18000, $20000
+        assertion v2 = $0
+        definition w1 equals Money.in_default of $23554, $20000
+        assertion w1 = $0
+        definition w2 equals Money.in_default of $19000, $20000
+        assertion w2 = $1000
+
+        definition test_values equals
+          [ $0 ; $3.00 ; $3.30 ; $3.50 ; $3.99 ; -$3.00 ; -$3.30 ; -$3.50 ; -$3.99 ]
+
+        definition truncations equals
+          map each m among test_values to Money.truncate of m
+        assertion truncations
+        = [ $0 ; $3.00 ; $3.00 ; $3.00 ; $3.00 ; -$3.00 ; -$3.00 ; -$3.00 ; -$3.00 ]
+
+        definition roundings_by_excess equals
+          map each m among test_values to Money.round_by_excess of m
+        assertion roundings_by_excess
+        = [ $0 ; $3.00 ; $4.00 ; $4.00 ; $4.00 ; -$3.00 ; -$3.00 ; -$3.00 ; -$3.00 ]
+
+        definition roundings_by_default equals
+          map each m among test_values to Money.round_by_default of m
+        assertion roundings_by_default
+        = [ $0 ; $3.00 ; $3.00 ; $3.00 ; $3.00 ; -$3.00 ; -$4.00 ; -$4.00 ; -$4.00 ]
+
+        definition roundings_to_decimal equals
+          let test_values equals
+              [ ($0, 2) ; ($0, 1) ; ($0, 0) ; ($0, -1) ; ($1234.56, 2) ; ($1234.56, 1) ; ($1234.56, 0) ; ($1234.56, -1) ; ($1234.56, -2) ]
+          in
+          map each (n,d) among test_values to Money.round_to_decimal of n, d
+        assertion roundings_to_decimal
+            = [ $0 ; $0 ; $0 ; $0 ; $1234.56 ; $1234.6 ; $1235 ; $1230 ; $1200 ]
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!(out.v1, Money::from_units(3554));
+        assert_eq!(out.roundings_to_decimal[5].to_string(), "$1,234.60");
+    }
+}
+
+/// tests/stdlib/rational.catala_en, as is.
+mod stdlib_rational {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output x1 content decimal
+        output x2 content decimal
+        output y1 content decimal
+        output y2 content decimal
+        internal test_values content list of decimal
+        output truncations content list of decimal
+        output roundings_by_excess content list of decimal
+        output roundings_by_default content list of decimal
+        output roundings_to_decimal content list of decimal
+
+      scope A:
+        definition x1 equals Decimal.ceiling of 23554.0, 20000.0
+        assertion x1 = 20000.0
+        definition x2 equals Decimal.ceiling of 18000.0, 20000.0
+        assertion x2 = 18000.0
+        definition y1 equals Decimal.floor of 23554.0, 20000.0
+        assertion y1 = 23554.0
+        definition y2 equals Decimal.floor of 19000.0, 20000.0
+        assertion y2 = 20000.0
+
+        definition test_values equals
+          [ 0.0 ; 3.00 ; 3.30 ; 3.50 ; 3.99 ; -3.00 ; -3.30 ; -3.50 ; -3.99 ]
+
+        definition truncations equals
+          map each d among test_values to Decimal.truncate of d
+        assertion truncations
+        = [ 0.0 ; 3.00 ; 3.00 ; 3.00 ; 3.00 ; -3.00 ; -3.00 ; -3.00 ; -3.00 ]
+
+        definition roundings_by_excess equals
+          map each d among test_values to Decimal.round_by_excess of d
+        assertion roundings_by_excess
+        = [ 0.0 ; 3.00 ; 4.00 ; 4.00 ; 4.00 ; -3.00 ; -3.00 ; -3.00 ; -3.00 ]
+
+        definition roundings_by_default equals
+          map each d among test_values to Decimal.round_by_default of d
+        assertion roundings_by_default
+        = [ 0.0 ; 3.00 ; 3.00 ; 3.00 ; 3.00 ; -3.00 ; -4.00 ; -4.00 ; -4.00 ]
+
+        definition roundings_to_decimal equals
+          let test_values equals
+              [ (0.0, 2) ; (0.0, 1) ; (0.0, 0) ; (0.0, -1) ; (1234.5678, 2) ; (1234.5678, 1) ; (1234.5678, 0) ; (1234.5678, -1) ; (1234.5678, -2) ]
+          in
+          map each (n,d) among test_values to Decimal.round_to_decimal of n, d
+        assertion roundings_to_decimal
+            = [ 0.0 ; 0.0 ; 0.0 ; 0.0 ; 1234.57 ; 1234.6 ; 1235.0 ; 1230.0 ; 1200.0 ]
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!(out.roundings_to_decimal[4].to_string(), "1234.57");
     }
 }
 
@@ -3430,8 +3943,7 @@ mod array_aggregation_3 {
     }
 }
 
-/// tests/array/good/arg_extremum.catala_en, scopes `B` without `argmax2`
-/// (`is maximum` on a structure needs `<` on structures) and `C`.
+/// tests/array/good/arg_extremum.catala_en, scopes `B` and `C`.
 mod array_arg_extremum {
     use super::*;
     rustala! {
@@ -3452,6 +3964,7 @@ mod array_arg_extremum {
       declaration scope B:
          a scope A
          output argmax content S
+         output argmax2 content S
          output argmin content S
          output argmin2 content S
 
@@ -3459,6 +3972,8 @@ mod array_arg_extremum {
          definition argmax equals
            (content of m among a.x such that m.income * 2.0 is maximum
             or if list empty then S { -- id: -1 --income: $0 })
+         definition argmax2 equals
+           (content of m among a.x such that m is maximum)
          definition argmin equals
            (content of m among a.x such that m.income + $5 is minimum
             or if list empty then S { -- id: -1 --income: $20 })
@@ -3485,6 +4000,7 @@ mod array_arg_extremum {
     fn catala() {
         let out = b(&BIn {}).unwrap();
         assert_eq!(out.argmax, S { id: 1.into(), income: Money::from_cents(900) });
+        assert_eq!(out.argmax2, S { id: 2.into(), income: Money::from_cents(520) });
         assert_eq!(out.argmin, S { id: 0.into(), income: Money::from_cents(0) });
         assert_eq!(out.argmin2, S { id: (-1).into(), income: Money::from_cents(2000) });
         assert_eq!(c(&CIn {}).unwrap().r, ((-1).into(), Money::from_cents(500)));
@@ -4352,5 +4868,576 @@ mod introspection_eq {
         assert!(t_base(&TBaseIn {}).is_ok());
         assert!(t_poly(&TPolyIn {}).is_ok());
         assert!(t_tuple(&TTupleIn {}).is_ok());
+    }
+}
+
+/// tests/introspection/good/cmp.catala_en
+mod introspection_cmp {
+    use super::*;
+    rustala! {
+      declaration scope TBase:
+        output x content list of boolean
+        output y content list of boolean
+
+      scope TBase:
+        definition x equals [
+          false <= false;
+          12 <= 12;
+          12.00 <= 12.00;
+          $12.12 <= $12.12;
+          |2021-01-01| <= |2021-01-01|;
+          1 year + 3 month <= 1 year + 3 month;
+          false < true;
+          12 < 13;
+          12.00 < 121.00;
+          $12.12 < $12.13;
+          |2021-01-01| < |2021-01-02|;
+          1 year + 3 month < 1 year + 4 month
+        ]
+
+        assertion for all a among x we have a
+
+        definition y equals [
+          false > false;
+          12 > 12;
+          12.00 > 12.00;
+          $12.12 > $12.12;
+          |2021-01-01| > |2021-01-01|;
+          1 year + 3 month > 1 year + 3 month;
+          false >= true;
+          12 >= 13;
+          12.00 >= 121.00;
+          $12.12 >= $12.13;
+          |2021-01-01| >= |2021-01-02|;
+          1 year + 3 month >= 1 year + 4 month
+        ]
+
+        assertion for all a among y we have not a
+
+      declaration scope TPoly:
+        output x content list of boolean
+
+      scope TPoly:
+        definition x equals [
+          Absent < Present content $12;
+          Present content $12 < Present content $13;
+          [] < [ 0 ];
+          [ 1; 2; 3; 0 ] < [ 1; 2; 3; 1 ];
+          [ 1; 2; 3; 0 ] < [ 1; 2; 3; 0; 1 ];
+          [ 1; 2; 3; 0 ] < [ 100; 2; 3; 0 ]
+        ]
+
+        assertion for all a among x we have a
+
+      declaration scope TTuple:
+        output x content list of boolean
+
+      scope TTuple:
+        definition x equals [
+          (1, 2) >= (1, 2);
+          (1.12, 1.14, 14.0) >= (1.12, 1.13, 14.1);
+          (1, $2, 3.4, 366 day) >= (1, $2, 3.4, 365 day);
+          (1, (2, 3, 4), (6, 6), (7, (8, 9))) > (1, (2, 3, 4), (5, 6), (7, (8, 9)))
+        ]
+
+        assertion for all a among x we have a
+
+      declaration structure S:
+        data f1 content boolean
+        data f2 content decimal
+        data f3 content list of (money, duration)
+
+      declaration scope TStruct:
+        output y content list of boolean
+
+      scope TStruct:
+        definition y equals [
+          S { -- f1:true -- f2:1.111 --f3:[] } <= S { -- f1:false -- f2:1.111 --f3:[] };
+          S { -- f1:true -- f2:1.111 --f3:[] } > S { -- f1:true -- f2:1.1111 --f3:[] };
+          S { -- f1:true -- f2:1.111 --f3:[($1, 33 day)] } < S { -- f1:true -- f2:1.111 --f3:[] };
+          S { -- f1:false -- f2:1.0 --f3:[($0, 33 day); ($3, 66 day)] } >=
+            S { -- f1:false -- f2:1.0 --f3:[($1, 33 day); ($2, 67 day)] }
+        ]
+
+        assertion for all a among y we have not a
+
+      declaration enumeration E:
+        -- C0
+        -- C1 content boolean
+        -- C2 content decimal
+        -- C3 content list of (money, duration)
+        -- C4 content S
+
+      declaration scope TEnum:
+        output x content list of boolean
+
+      scope TEnum:
+        definition x equals [
+          C0 < C1 content false;
+          C1 content false < C2 content 12.12;
+          C1 content true > C1 content false;
+          C2 content 42.0 >= C2 content 0.0;
+          C3 content [] < C3 content [($1, 33 day)];
+          C3 content [($1, 32 day); ($2, 66 day)] < C3 content [($1, 33 day); ($2, 50 day)];
+          C4 content S { -- f1:true -- f2:1.111 --f3:[] } >
+            C4 content S { -- f1:true -- f2:1.11 --f3:[] }
+        ]
+
+        assertion for all a among x we have a
+    }
+
+    #[test]
+    fn catala() {
+        assert!(t_base(&TBaseIn {}).is_ok());
+        assert!(t_poly(&TPolyIn {}).is_ok());
+        assert!(t_tuple(&TTupleIn {}).is_ok());
+        assert!(t_struct(&TStructIn {}).is_ok());
+        assert!(t_enum(&TEnumIn {}).is_ok());
+    }
+}
+
+/// tests/array/good/sort.catala_en. Catala's `Period` comes from its
+/// standard library; it is declared here.
+mod array_sort {
+    use super::*;
+    rustala! {
+      declaration structure Period:
+        data begin content date
+        data end content date
+
+        declaration l1 content list of (Period, integer) equals
+           []
+        declaration l2 content list of (Period, integer) equals
+           [ (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, 1) ]
+        declaration l3 content list of (Period, integer) equals
+            [
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, 1);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, 2)
+            ]
+        declaration l4 content list of (Period, money) equals
+            [
+              (Period { -- begin: |2020-12-01| -- end: |2020-01-10| }, $7);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, $2);
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-10| }, $1);
+              (Period { -- begin: |2020-04-01| -- end: |1999-01-01| }, $3);
+              (Period { -- begin: |2020-06-01| -- end: |2020-01-10| }, $400);
+              (Period { -- begin: |2020-11-01| -- end: |2020-01-10| }, $5);
+              (Period { -- begin: |2020-11-02| -- end: |2020-01-10| }, $6)
+            ]
+        declaration l5 content list of (Period, decimal) equals
+            [
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-04| }, 1.0);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-12| }, 3.0);
+              (Period { -- begin: |2020-02-01| -- end: |2020-01-10| }, 4.0);
+              (Period { -- begin: |2020-01-01| -- end: |2020-01-03| }, 2.0)
+            ]
+
+      declaration scope Tsort1:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort1:
+        definition o1 equals
+          sort l1 in increasing order
+        definition o2 equals
+          sort l2 in increasing order
+        definition o3 equals
+          sort l3 in increasing order
+        definition o4 equals
+          sort l4 in increasing order
+        definition o5 equals
+          sort l5 in increasing order
+
+      declaration scope Tsort2:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort2:
+        definition o1 equals
+          sort l1 in decreasing order
+        definition o2 equals
+          sort l2 in decreasing order
+        definition o3 equals
+          sort l3 in decreasing order
+        definition o4 equals
+          sort l4 in decreasing order
+        definition o5 equals
+          sort l5 in decreasing order
+
+      declaration scope Tsort3:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort3:
+        definition o1 equals
+          sort all x among l1 in decreasing order of x.1.end
+        definition o2 equals
+          sort all x among l2 in decreasing order of x.1.end
+        definition o3 equals
+          sort all x among l3 in decreasing order of x.1.end
+        definition o4 equals
+          sort all x among l4 in decreasing order of x.1.end
+        definition o5 equals
+          sort all x among l5 in decreasing order of x.1.end
+
+      declaration scope Tsort4:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort4:
+        definition o1 equals
+          sort all (p, x) among l1 in increasing order of x
+        definition o2 equals
+          sort all (p, x) among l2 in increasing order of x
+        definition o3 equals
+          sort all (p, x) among l3 in increasing order of x
+        definition o4 equals
+          sort all (p, x) among l4 in increasing order of x
+        definition o5 equals
+          sort all (p, x) among l5 in increasing order of x
+
+      declaration scope Tsort5:
+        output o1 content list of (Period, integer)
+        output o2 content list of (Period, integer)
+        output o3 content list of (Period, integer)
+        output o4 content list of (Period, money)
+        output o5 content list of (Period, decimal)
+
+      scope Tsort5:
+        definition o1 equals
+          sort all (p, x) among l1 in increasing order of p.begin and then x
+        definition o2 equals
+          sort all (p, x) among l2 in increasing order of p.begin and then x
+        definition o3 equals
+          sort all (p, x) among l3 in increasing order of p.begin and then x
+        definition o4 equals
+          sort all (p, x) among l4 in increasing order of p.begin and then x
+        definition o5 equals
+          sort all (p, x) among l5 in increasing order of p.begin and then x
+    }
+
+    /// The second component of each element, as Catala prints it.
+    fn seconds<T: std::fmt::Display>(l: &[(Period, T)]) -> Vec<String> {
+        l.iter().map(|(_, x)| x.to_string()).collect()
+    }
+
+    macro_rules! check {
+        ($out:expr, $o3:expr, $o4:expr, $o5:expr) => {{
+            let out = $out;
+            assert!(out.o1.is_empty());
+            assert_eq!(out.o2, vec![(Period { begin: date("2020-01-01"), end: date("2020-01-10") }, 1.into())]);
+            assert_eq!(seconds(&out.o3), $o3);
+            let o4: Vec<String> = $o4.iter().map(|m: &&str| format!("${m}.00")).collect();
+            assert_eq!(seconds(&out.o4), o4);
+            assert_eq!(seconds(&out.o5), $o5);
+        }};
+    }
+
+    #[test]
+    fn catala() {
+        check!(tsort1(&Tsort1In {}).unwrap(), ["1", "2"], ["1", "2", "3", "400", "5", "6", "7"], ["2.0", "1.0", "4.0", "3.0"]);
+        check!(tsort2(&Tsort2In {}).unwrap(), ["2", "1"], ["7", "6", "5", "400", "3", "2", "1"], ["3.0", "4.0", "1.0", "2.0"]);
+        check!(tsort3(&Tsort3In {}).unwrap(), ["1", "2"], ["7", "2", "1", "400", "5", "6", "3"], ["3.0", "4.0", "1.0", "2.0"]);
+        check!(tsort4(&Tsort4In {}).unwrap(), ["1", "2"], ["1", "2", "3", "5", "6", "7", "400"], ["1.0", "2.0", "3.0", "4.0"]);
+        check!(tsort5(&Tsort5In {}).unwrap(), ["1", "2"], ["1", "2", "3", "400", "5", "6", "7"], ["1.0", "2.0", "3.0", "4.0"]);
+    }
+}
+
+/// tests/bool/good/test_xor.catala_en
+mod bool_test_xor {
+    use super::*;
+    rustala! {
+       declaration scope TestXor:
+        context output t_xor_t content boolean
+        context output t_xor_f content boolean
+        context output f_xor_t content boolean
+        context output f_xor_f content boolean
+
+      scope TestXor:
+        definition t_xor_t equals true xor true
+        definition f_xor_t equals false xor true
+        definition t_xor_f equals true xor false
+        definition f_xor_f equals false xor false
+    }
+
+    #[test]
+    fn catala() {
+        let out = test_xor(&TestXorIn { t_xor_t: None, t_xor_f: None, f_xor_t: None, f_xor_f: None }).unwrap();
+        assert_eq!((out.t_xor_t, out.t_xor_f, out.f_xor_t, out.f_xor_f), (false, true, true, false));
+    }
+}
+
+/// tests/struct/good/same_name_fields.catala_en
+mod struct_same_name_fields {
+    use super::*;
+    rustala! {
+      declaration structure Foo:
+        data f content integer
+
+      declaration structure Bar:
+        data f content integer
+
+       declaration scope A:
+        context output x content Foo
+        context output y content integer
+
+      scope A:
+        definition x equals Foo { -- f: 1 }
+        definition y equals x.Foo.f
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, y: None }).unwrap();
+        assert_eq!(out.x, Foo { f: 1.into() });
+        assert_eq!(out.y, 1.into());
+    }
+}
+
+/// tests/struct/good/struct_update.catala_en
+mod struct_update {
+    use super::*;
+    rustala! {
+      declaration structure Str:
+        data fld1 content integer
+        data fld2 content money
+        data fld3 content date
+
+       declaration scope S:
+        internal s0 content Str
+        output s1 content Str
+        output s2 content Str
+        output s3 content Str
+        output s4 content Str
+        output s5 content Str
+
+      scope S:
+        definition s0 equals Str {
+          -- fld1: 0
+          -- fld2: $1
+          -- fld3: |2003-01-01|
+        }
+        definition s1 equals s0 but replace { -- fld1: 99 }
+        definition s2 equals s0 but replace { -- fld2: $99 }
+        definition s3 equals s2 but replace { -- fld1: 99 -- fld3: |2099-01-01| }
+        definition s4 equals s3 but replace { -- fld1: 100 -- fld2: $100 -- fld3: |2100-01-01| }
+        definition s5 equals s0
+          but replace { -- fld1: 99 }
+          but replace { -- fld2: $99 }
+          but replace { -- fld1: 100 -- fld3 : |2100-01-01| }
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn {}).unwrap();
+        let str = |f1: i64, f2: i64, f3: &str| Str { fld1: f1.into(), fld2: Money::from_units(f2), fld3: date(f3) };
+        assert_eq!(out.s1, str(99, 1, "2003-01-01"));
+        assert_eq!(out.s2, str(0, 99, "2003-01-01"));
+        assert_eq!(out.s3, str(99, 99, "2099-01-01"));
+        assert_eq!(out.s4, str(100, 100, "2100-01-01"));
+        assert_eq!(out.s5, str(100, 99, "2100-01-01"));
+    }
+}
+
+/// tests/introspection/bad/durations.catala_en
+mod introspection_bad_durations {
+    use super::*;
+    rustala! {
+      declaration structure St:
+        data a content integer
+        data b content optional of duration
+
+      declaration enumeration E:
+        -- A
+        -- S content St
+
+      declaration scope S1:
+        output o content boolean
+      declaration scope S2:
+        output o content boolean
+      declaration scope S3:
+        output o content boolean
+      declaration scope S4:
+        output o content boolean
+
+      scope S1:
+        definition o equals A > A
+      scope S2:
+        definition o equals
+          S content St { -- a: 12 -- b: Absent } >=
+          S content St { -- a: 12 -- b: Absent }
+      scope S3:
+        definition o equals
+          S content St { -- a: 12 -- b: Present content (3 year + 2 month) } >=
+          S content St { -- a: 12 -- b: Present content 3 year }
+      scope S4:
+        definition o equals
+          S content St { -- a: 12 -- b: Present content (3 year + 2 month + 1 day) } >=
+          S content St { -- a: 12 -- b: Present content 3 year }
+    }
+
+    #[test]
+    fn catala() {
+        assert!(!s1(&S1In {}).unwrap().o);
+        assert!(s2(&S2In {}).unwrap().o);
+        assert!(s3(&S3In {}).unwrap().o);
+        // Catala: ambiguous comparison between durations in different units.
+        assert!(matches!(s4(&S4In {}), Err(Error::UncomparableDurations { .. })));
+    }
+}
+
+/// tests/backends/nested_options.catala_en
+mod backends_nested_options {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        input i content optional of optional of integer
+        output o content integer
+
+      scope S:
+        definition o equals
+          match i with pattern
+          -- Absent: 0
+          -- Present content x:
+             match x with pattern
+             -- Absent: 1
+             -- Present content n: 2
+
+
+      declaration scope Test:
+        output o scope S
+
+      scope Test:
+        definition o.i equals Present content Absent
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(test(&TestIn {}).unwrap().o.o, 1.into());
+        assert_eq!(s(&SIn { i: None }).unwrap().o, 0.into());
+        assert_eq!(s(&SIn { i: Some(Some(5.into())) }).unwrap().o, 2.into());
+    }
+}
+
+/// tests/backends/simple.catala_en, run rather than compiled to C
+mod backends_simple {
+    use super::*;
+    rustala! {
+      declaration structure Foo:
+        data x content boolean
+        data y content decimal
+
+      declaration enumeration Bar:
+        -- No
+        -- Yes content Foo
+
+
+      declaration scope Baz:
+        context a content Bar
+        output b content decimal
+        output c content list of decimal
+
+      scope Baz:
+        definition a equals No
+
+        definition b equals
+          match a with pattern
+          -- No: 0.0
+          -- Yes content foo: foo.y + if foo.x then 1.0 else 0.0
+
+        exception definition b under condition
+          a with pattern No
+        consequence equals 42.0
+
+        definition c equals [b;b]
+    }
+
+    #[test]
+    fn catala() {
+        // Catala's test checks the C backend's output; this runs it.
+        let out = baz(&BazIn { a: None }).unwrap();
+        let d = |x: &str| x.parse::<Decimal>().unwrap();
+        assert_eq!(out.b, d("42.0"));
+        assert_eq!(out.c, vec![d("42.0"), d("42.0")]);
+        let yes = Bar::Yes(Foo { x: true, y: d("1.5") });
+        assert_eq!(baz(&BazIn { a: Some(yes) }).unwrap().b, d("2.5"));
+    }
+}
+
+/// tests/trace/good/bit_of_everything.catala_en
+mod trace_bit_of_everything {
+    use super::*;
+    rustala! {
+      declaration f
+        content boolean
+        depends on x content integer
+        equals
+          if x = 0 then false else true
+
+      declaration scope A:
+        input i content boolean
+        output f_scope_a content boolean depends on x content integer
+        output a_A content boolean
+
+      scope A:
+        definition f_scope_a of x equals
+          match (if x = 3 then Absent else Present content 3) with pattern
+          -- Absent : false
+          -- anything : true
+        definition a_A equals i
+
+
+      declaration scope T:
+        output a_T content boolean
+        ssv scope A
+        internal g content boolean depends on x content integer
+        output res content A
+
+      scope T:
+        definition ssv.i equals let zzz equals 333 in true
+
+        label base
+        definition a_T equals ssv.a_A
+
+        label one exception base
+        definition a_T
+        under condition 42 = 42
+        consequence equals
+          not ssv.a_A
+
+        label two exception one
+        definition a_T
+        under condition 43 > 43
+        consequence equals
+          not (ssv.f_scope_a of 2 or ssv.a_A)
+
+        definition g of x equals
+          match (if x = 3 then Absent else Present content 3) with pattern
+          -- Absent : false
+          -- anything : true
+
+        definition res equals
+          output of A with { -- i: f of 2 or g of 3 }
+
+        assertion 42 = 42
+    }
+
+    #[test]
+    fn catala() {
+        let out = t(&TIn {}).unwrap();
+        assert!(!out.a_T);
+        assert!(out.res.a_A);
     }
 }

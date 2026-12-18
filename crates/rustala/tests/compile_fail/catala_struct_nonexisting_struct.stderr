@@ -1,0 +1,5 @@
+error: `Fo` is not a structure
+  --> tests/compile_fail/catala_struct_nonexisting_struct.rs:13:27
+   |
+13 |     definition y equals x.Fo.f
+   |                           ^^

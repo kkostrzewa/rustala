@@ -33,11 +33,17 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload`, the polymorphism tests of `tests/typing`, and part of `tests/stdlib/date` and `tests/stdlib/list`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload`, the polymorphism tests of `tests/typing`, `tests/stdlib/date`, `tests/stdlib/monthyear`, `tests/stdlib/period`, `tests/stdlib/money`, `tests/stdlib/rational` and part of `tests/stdlib/list`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_modules.rs` | Catala's own `tests/modules` programs without external code, and the module tests of `tests/name_resolution`, ported | Passing |
+| `crates/rustala/tests/catala_variable_state.rs` | Catala's own `tests/variable_state` programs, ported | Passing |
+| `crates/rustala/tests/catala_basics.rs` | Catala tests of booleans, literals, input/output kinds, structures, `let`, name resolution (Greek and Cyrillic names), and the programs of some backend and IR tests, ported; their rejected programs (`tests/typing/bad`, `tests/parsing/bad`, `tests/struct/bad` and others) are in `compile_fail/` | Passing |
+| `crates/rustala/tests/variable_states.rs` | Variable states beyond Catala's tests | Passing |
 | `crates/rustala/tests/scope_calls.rs` | Sub-scopes and `output of` beyond Catala's tests | Passing |
 | `crates/rustala/tests/functions.rs` | Functions (`depends on`) beyond Catala's tests | Passing |
 | `crates/rustala/tests/toplevel.rs` | Top-level definitions beyond Catala's tests | Passing |
 | `crates/rustala/tests/dates.rs` | Dates and durations beyond Catala's tests | Passing |
+| `crates/rustala/tests/catala_undefined.rs` | Catala's tests of variables declared but never defined | Passing |
+| `crates/rustala/tests/stdlib.rs` | `Integer`, `Decimal` and `Money` standard library functions beyond Catala's tests | Passing |
 | `crates/rustala/tests/assertions.rs` | Assertions beyond Catala's tests | Passing |
 | `crates/rustala/tests/lists.rs` | Lists beyond Catala's tests | Passing |
 | `crates/rustala/tests/polymorphism.rs` | Polymorphic top-level definitions beyond Catala's tests | Passing |
@@ -75,6 +81,25 @@ construct for construct.
 - Types `integer`, `decimal`, `money`, `boolean`, `date`, `duration`, tuples such as `(money, integer)`,
   lists such as `list of money`,
   declared structures and enumerations, and a scope's name for the type of its result
+- Modules: `> Module Name` at the top of a block makes it a module, which
+  must sit in the Rust module `name` (the name in lower case); `> Using Name`
+  or `> Using Name as Alias` in a sibling block lets it use the module's
+  structures, enumerations, scopes and top-level definitions as `Alias.x`
+  (also `Alias.Inner.x` through modules that module uses, and a type's name
+  alone when no type of the block has it). As in Catala, a module exports
+  only what it declares inside `metadata { ... }` (Catala's ```catala-metadata
+  blocks); a top-level definition can be exported as a signature alone,
+  `declaration x content t`, with its `equals` outside the metadata. `> Module Name external` declares only signatures, and the
+  functions are written by hand in Rust next to the block:
+  `pub fn f(a: A, b: B) -> Result<R, rustala::Error>`, and an abstract type
+  `declaration type Name: external` is a Rust type written by hand
+  (with `Clone`, `Debug`, `PartialEq` and rustala's `Equal` and `Compare`)
+- Variable states: a scope variable declared with `state a state b ...` after
+  its type, each state defined with `definition x state a ...` (or `rule x
+  state a ...`). In a definition of a later state, `x` is the previous state;
+  elsewhere `x` is the last state and `x state a` a given one. The first
+  state takes the `input`/`context` side (a caller sets it as `x`), the last
+  the `output` side, as in Catala
 - Assertions: `assertion e` in a scope block, and `assertion e in body` in
   an expression, each optionally preceded by `#[error.message = "..."]`
   (which `impossible` also takes)
@@ -90,7 +115,9 @@ construct for construct.
   nearest cent, or an `integer`) and `round of e` (of a `decimal` or `money`,
   to the nearest whole number; all roundings take halves away from zero),
   typed operators such as `+!`, `*$`, `<=^` and `-@` (the mark is accepted and
-  Rust checks the types), structures `S { -- a: e -- b: e }`, and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`,
+  Rust checks the types), `a xor b`, structures `S { -- a: e -- b: e }`,
+  `s but replace { -- a: e }`, `s.S.a` (the field `a` of `s`, a structure
+  `S`), and literals such as `2`, `0.5`, `30%`, `$20,000.50`, `true`,
   `|2019-01-31|`, `3 year`, `2 month`, `5 day`
 - Dates and durations: `date + duration`, `date - duration`, `date - date`
   (in days), `duration + duration`, `duration - duration`, `-duration`,
@@ -103,10 +130,29 @@ construct for construct.
   `Date.add_round_down`, `Date.add_round_up`, `Date.sub_round_down`,
   `Date.sub_round_up`, `Date.is_old_enough_rounding_down` (and `_up`),
   `Date.is_young_enough_rounding_down` (and `_up`), `Duration.positive`,
-  `Integer.sum`, `Decimal.sum`, `Money.sum`, `Duration.sum`, `List.sequence`,
+  `Integer.sum`, `Decimal.sum`, `Money.sum`, `Duration.sum`, `Integer.min`
+  (and `max`, `ceiling`, `floor`, `positive`), the same for `Decimal` and
+  `Money` plus `truncate`, `round_by_excess`, `round_by_default` and
+  `round_to_decimal`, `Money.in_excess`, `Money.in_default`, `List.sequence`,
   `List.reverse`, `List.remove_nth_element`, `List.remove_first_element`,
   `List.remove_last_element`, `List.nth_element`, `List.first_element`,
-  `List.last_element`
+  `List.last_element`, and the enumerations `Date.Month` and
+  `Date.Day_of_week` (Rust `rustala::runtime::stdlib::date::Month` and
+  `DayOfWeek`) with `Date.month_to_integer`, `Date.integer_to_month` and
+  `Date.day_of_week`. Their cases can be written `January` or
+  `Date.Month.January`; a program's own enumeration with a case of the same
+  name takes precedence over the standard library's
+- The standard library's `MonthYear` module (`MonthYear.from_date`,
+  `first_day_of_month`, `last_day_of_month`, `is_before_the_month`,
+  `is_after_the_month`, `is_in_the_month`, `is_before_or_during_month`,
+  `is_during_or_after_month`) and `Period` module (`of_month_and_year`,
+  `of_year`, `valid`, `duration`, `are_adjacent`, `join`, `intersection`,
+  `overlaps`, `covers`, `is_contained`, `is_before`, `is_after`,
+  `find_period`, `sort_by_date`, `split_by_month`, `split_by_year`), with
+  their structures `MonthYear.MonthYear` and `Period.Period` (Rust
+  `rustala::runtime::stdlib::monthyear::MonthYear` and
+  `rustala::runtime::stdlib::period::Period`). As in Catala, `Period` alone
+  names `Period.Period` unless the program declares its own `Period`
 - Lists: `[a; b; c]`, `l1 ++ l2`, `l contains e`, `number of l`,
   `exists x among l such that p`, `for all x among l we have p`,
   `map each x among l [such that p] to e`, `list of x among l such that p`,
@@ -129,8 +175,13 @@ A `list of T` is a `Vec<T>`. `maximum`, `minimum` and `content of ... is
 maximum` of an empty list without `or if list empty` return
 `Error::ListEmpty`; lists of different lengths taken side by side return
 `Error::NotSameLength`. An `optional of T` is an `Option<T>`: `Absent` is
-`None` and `Present content x` is `Some(x)`. `Absent < Present`, and lists
-compare element by element, a prefix first, as in Catala.
+`None` and `Present content x` is `Some(x)`.
+
+`<`, `<=`, `>`, `>=`, `maximum`, `is maximum` and `sort` order every type
+without functions, as in Catala: `false < true`; `Absent < Present`; lists
+element by element, a prefix first; tuples and structures component by
+component, in declaration order; enumerations by case, in declaration order,
+then by content.
 
 A top-level definition becomes a Rust function: `fn x() -> Result<T, Error>`
 for a value, `fn f(x: A, y: B) -> Result<R, Error>` for a function.
@@ -167,7 +218,12 @@ These follow Catala and are checked against Catala's own tests
 - Definitions in the same group whose consequences are the same expression do not
   conflict (Catala merges them). Different consequences that apply together conflict.
 - A `condition` is false unless a rule applies.
-- An internal variable that is never defined and never read is accepted.
+- A variable that is declared but never defined is accepted, as in Catala
+  (which warns). If the scope computes it (an output, or a variable
+  something reads) the scope returns `Error::NoDefinitionApplies`, unless
+  it is a `context` variable the caller supplies or a `condition` (false by
+  default); an undefined function fails when called. The program's other
+  scopes are unaffected.
 - `integer / integer` is an exact `decimal` (`10 / 3` is 10/3, not 3), as are
   `decimal / decimal` and `money / money`.
 - Division by zero returns `Error::DivisionByZero` with the line of the division.
@@ -221,7 +277,7 @@ because a macro cannot emit warnings on stable Rust.
 Checked at compile time: unknown scopes, variables and labels; a definition of
 an input; an exception to itself, to an unknown label, or `exception` with zero
 or several unlabelled definitions; cycles between exceptions and between
-variables; an output, or an internal variable that is read, with no definition;
+variables;
 money with more than 2 decimal places; `==`; a date literal that is not a
 calendar day; a decimal number of days, months or years; two rounding modes
 in one scope; and an unknown `Date.` or `Duration.` function. For scope calls (each tested
@@ -248,16 +304,15 @@ alternatives of an or-pattern. Rust's type checker catches type errors
 (`integer * decimal`, `date < duration`), and the error points at the
 operator, but the message names Rust types such as `BigInt`.
 
-Not supported yet: Catala's `--no-fail-on-assert` mode, the standard library's
-`Date.Month` and `Date.Day_of_week` enumerations and the functions that use
-them (`Date.day_of_week`), its other modules (`MonthYear`, `Period`, ...)
-and other functions of `Integer`, `Decimal` and `Money`, and `<` on
-structures and enumerations.
+Not supported yet: Catala's `--no-fail-on-assert` mode.
 A value whose type Catala leaves open, such as `Absent` or `[]` that nothing
 else constrains, or a polymorphic definition's type variable that nothing
 fixes at a call, is rejected because Rust must pick a type for it.
 
 ## Differences from Catala syntax
+
+Every known difference from Catala, not only syntax, is listed in
+[docs/catala-differences.md](docs/catala-differences.md).
 
 Everything inside a `rustala!` block is Catala syntax except:
 
@@ -266,6 +321,12 @@ Everything inside a `rustala!` block is Catala syntax except:
 | Markdown prose and ` ```catala ` fences | `///` and `//!` doc comments | Backticks are not Rust tokens |
 | `# comment` | `// comment` | Apostrophes and quotes in comments break Rust's tokenizer |
 | `100 €` | to be decided | `€` is not a Rust token |
+
+`if` and `let` can be the right operand of an operator and extend as far
+right as they can: `x + if c then 1 else 0`.
+
+As in Catala, `and`, `or` and `xor` have the same precedence, so mixing them
+needs parentheses: `a and b or c` is rejected, `(a and b) or c` is not.
 
 `$20,000.50` reaches the macro as `$`, `20`, `,`, `000.50`. A comma with no
 space on either side, followed by exactly three digits, is read as a

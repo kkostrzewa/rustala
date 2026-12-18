@@ -22,14 +22,23 @@ mod ast;
 mod builtins;
 mod codegen;
 mod enums;
+mod modules;
 mod parse;
+mod states;
 
 use proc_macro::TokenStream;
 
 #[proc_macro]
 pub fn rustala(input: TokenStream) -> TokenStream {
-    let program = syn::parse_macro_input!(input as ast::Program);
-    match codegen::generate(program) {
+    builtins::record_declared_types(proc_macro2::TokenStream::from(input.clone()));
+    let tokens = proc_macro2::TokenStream::from(input.clone());
+    let mut program = syn::parse_macro_input!(input as ast::Program);
+    if let Some(module) = &program.missing {
+        // Ask the module for its declarations; it calls this macro again.
+        let path = modules::rust_module(&module.to_string());
+        return quote::quote!(super::#path::__rustala_interface! { #tokens }).into();
+    }
+    match states::lower(&mut program).and_then(|()| codegen::generate(program)) {
         Ok(tokens) => tokens.into(),
         Err(err) => err.to_compile_error().into(),
     }

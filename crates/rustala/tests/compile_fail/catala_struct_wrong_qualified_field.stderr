@@ -1,0 +1,11 @@
+error[E0609]: no field `g` on type `Foo`
+  --> tests/compile_fail/catala_struct_wrong_qualified_field.rs:17:31
+   |
+17 |     definition y equals x.Foo.g
+   |                               ^ unknown field
+   |
+help: a field with a similar name exists
+   |
+17 -     definition y equals x.Foo.g
+17 +     definition y equals x.Foo.f
+   |
