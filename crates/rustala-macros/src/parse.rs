@@ -19,7 +19,7 @@ const KEYWORDS: &[&str] = &[
     "if", "then", "else", "and", "or", "xor", "not", "true", "false", "enumeration", "match", "with", "pattern",
     "anything", "impossible", "let", "in", "of", "depends", "year", "month", "day", "assertion",
     "contains", "sum", "for", "all", "exists", "among", "combine", "to", "such", "that", "sort",
-    "maximum", "minimum", "is", "initially", "but", "replace",
+    "maximum", "minimum", "is", "initially", "but", "replace", "state",
 ];
 
 /// Whether the next identifiers are `words`, as for Catala's tokens of
@@ -417,7 +417,12 @@ fn parse_scope_decl(input: ParseStream, docs: Vec<String>) -> Result<ScopeDecl> 
             kw(input, "content")?;
             (parse_content(input)?, false)
         };
-        vars.push(ScopeVar { kind, context, condition, input_output, name: var, ty });
+        let mut states = Vec::new();
+        while peek_kw(input, "state") {
+            kw(input, "state")?;
+            states.push(self::name(input, "a state name")?);
+        }
+        vars.push(ScopeVar { kind, context, condition, input_output, name: var, ty, states, state_of: None });
     }
     Ok(ScopeDecl { docs, name, vars, subscopes })
 }
@@ -508,6 +513,12 @@ fn parse_def(input: ParseStream) -> Result<Def> {
     } else {
         None
     };
+    let state = if peek_kw(input, "state") {
+        kw(input, "state")?;
+        Some(name(input, "a state name")?)
+    } else {
+        None
+    };
     let condition = if peek_kw(input, "under") {
         kw(input, "under")?;
         kw(input, "condition")?;
@@ -531,7 +542,7 @@ fn parse_def(input: ParseStream) -> Result<Def> {
         kw(input, "equals")?;
         parse_expr(input)?
     };
-    Ok(Def { label, exception, subscope, variable, params, condition, consequence, span })
+    Ok(Def { label, exception, subscope, variable, params, state, condition, consequence, span })
 }
 
 // Expressions, loosest binding first: or, and, not, comparison, + -, * /,
@@ -945,7 +956,12 @@ fn parse_primary(input: ParseStream) -> Result<Expr> {
         return Ok(Expr::Bool(false, kw(input, "false")?));
     }
     if input.cursor().ident().is_some() {
-        return Ok(Expr::Var(name(input, "an expression")?));
+        let var = name(input, "an expression")?;
+        if peek_kw(input, "state") {
+            kw(input, "state")?;
+            return Ok(Expr::State(var, name(input, "a state name")?));
+        }
+        return Ok(Expr::Var(var));
     }
     Err(input.error("expected an expression"))
 }

@@ -1,0 +1,5 @@
+error: The definition of the initial state of this variable refers to itself.
+  --> tests/compile_fail/catala_state_self_reference_first_state.rs:10:37
+   |
+10 |     definition foo state bar equals foo + 1
+   |                                     ^^^

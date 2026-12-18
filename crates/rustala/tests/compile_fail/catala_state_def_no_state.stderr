@@ -1,0 +1,11 @@
+error: This definition does not indicate which state has to be considered for variable foo.
+  --> tests/compile_fail/catala_state_def_no_state.rs:10:16
+   |
+10 |     definition foo equals 2
+   |                ^^^
+
+error: Variable declaration
+ --> tests/compile_fail/catala_state_def_no_state.rs:5:12
+  |
+5 |     output foo content integer
+  |            ^^^

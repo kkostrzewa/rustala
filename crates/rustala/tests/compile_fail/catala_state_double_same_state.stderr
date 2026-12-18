@@ -1,0 +1,11 @@
+error: There are two states with the same name for the same variable: this is ambiguous. Please change the name of either states.
+ --> tests/compile_fail/catala_state_double_same_state.rs:6:13
+  |
+6 |       state bar
+  |             ^^^
+
+error: Second instance of state "bar"
+ --> tests/compile_fail/catala_state_double_same_state.rs:7:13
+  |
+7 |       state bar
+  |             ^^^

@@ -1,0 +1,5 @@
+error: in scope `A`, these variables depend on each other in a cycle: `foo@bar`, `foo@baz`, `foofoo@bar`, `foofoo@baz`
+ --> tests/compile_fail/catala_state_cycle.rs:7:13
+  |
+7 |       state bar
+  |             ^^^
