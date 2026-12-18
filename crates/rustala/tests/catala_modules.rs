@@ -970,3 +970,70 @@ fn own_constructor_first() {
     assert_eq!(out.theirs, mod_sub_enum::Mod_sub_enum::A);
     assert!(out.is_a);
 }
+
+/// A module's own `Period` hides the standard library's in its interface,
+/// as it does in the module itself (the case of `Us_tax_code` in
+/// catala-examples, whose `Period` structure is used by `list of Period`).
+mod own_period {
+    use rustala::rustala;
+    rustala! {
+      > Module Own_period
+
+      metadata {
+        declaration structure Period:
+          data start content date
+          data stop content date
+
+        declaration scope Lengths:
+          input periods content list of Period
+          output total content duration
+          output latest content Period
+
+        declaration length content duration
+          depends on p content Period
+          equals p.stop - p.start
+      }
+
+      scope Lengths:
+        definition total equals
+          sum duration of (map each p among periods to (p.stop - p.start))
+        definition latest equals
+          content of p among periods such that p.start is maximum
+          or if list empty then Period { -- start: |2000-01-01| -- stop: |2000-01-01| }
+    }
+}
+
+mod own_period_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Own_period as P
+
+      declaration scope S:
+        l scope P.Lengths
+        output total content duration
+        output latest content P.Period
+        output latest_length content duration
+        output std content Period
+
+      scope S:
+        definition l.periods equals [
+          P.Period { -- start: |2024-01-01| -- stop: |2024-01-11| };
+          P.Period { -- start: |2024-02-01| -- stop: |2024-02-03| }
+        ]
+        definition total equals l.total
+        definition latest equals l.latest
+        definition latest_length equals P.length of l.latest
+        // Written alone in this block, `Period` is the standard library's.
+        definition std equals Period { -- begin: |2024-01-01| -- end: |2024-12-31| }
+    }
+}
+
+#[test]
+fn own_period() {
+    // derived: 10 days + 2 days; the latest period starts on 2024-02-01.
+    let out = own_period_use::s(&own_period_use::SIn {}).unwrap();
+    assert_eq!(out.total, rustala::Duration::new(0, 0, 12));
+    assert_eq!(out.latest.start, rustala::Date::new(2024, 2, 1).unwrap());
+    assert_eq!(out.latest_length, rustala::Duration::new(0, 0, 2));
+    assert_eq!(out.std.end, rustala::Date::new(2024, 12, 31).unwrap());
+}

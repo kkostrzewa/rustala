@@ -142,18 +142,41 @@ thread_local! {
 
 /// Records the type and scope names a program declares, from its tokens:
 /// each name after `declaration structure`, `declaration enumeration` or
-/// `declaration scope`.
+/// `declaration scope`, at the top level or in a `metadata { ... }` block.
+/// A used module's `@interface M { ... }` is not the program's own.
 pub fn record_declared_types(tokens: TokenStream) {
-    let tokens: Vec<proc_macro2::TokenTree> = tokens.into_iter().collect();
-    let mut names = Vec::new();
-    for window in tokens.windows(3) {
-        if let [proc_macro2::TokenTree::Ident(a), proc_macro2::TokenTree::Ident(b), proc_macro2::TokenTree::Ident(c)] = window {
-            if a == "declaration" && (b == "structure" || b == "enumeration" || b == "scope") {
-                names.push(c.to_string());
+    fn scan(tokens: TokenStream, names: &mut Vec<String>) {
+        use proc_macro2::{Delimiter, TokenTree};
+        let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+        for window in tokens.windows(3) {
+            if let [TokenTree::Ident(a), TokenTree::Ident(b), TokenTree::Ident(c)] = window {
+                if a == "declaration" && (b == "structure" || b == "enumeration" || b == "scope") {
+                    names.push(c.to_string());
+                }
+            }
+        }
+        for window in tokens.windows(2) {
+            if let [TokenTree::Ident(m), TokenTree::Group(g)] = window {
+                if m == "metadata" && g.delimiter() == Delimiter::Brace {
+                    scan(g.stream(), names);
+                }
             }
         }
     }
+    let mut names = Vec::new();
+    scan(tokens, &mut names);
     DECLARED.with(|d| *d.borrow_mut() = names);
+}
+
+/// Runs `f` with the names `tokens` declares in place of the block's: a
+/// module's interface, whose own types hide the standard library's there
+/// and only there.
+pub fn with_declared_types<T>(tokens: TokenStream, f: impl FnOnce() -> T) -> T {
+    let saved = DECLARED.with(|d| d.borrow().clone());
+    record_declared_types(tokens);
+    let out = f();
+    DECLARED.with(|d| *d.borrow_mut() = saved);
+    out
 }
 
 /// The structure an unqualified type name means, where the program
