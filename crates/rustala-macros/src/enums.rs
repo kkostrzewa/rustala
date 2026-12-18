@@ -21,6 +21,8 @@ pub struct Types<'a> {
     pub globals: HashMap<String, Type>,
     /// The types of each scope's outputs: a scope's name is also the type of its result.
     pub scope_outputs: HashMap<String, Vec<Type>>,
+    /// Enumerations of the modules the program uses (by their mangled names).
+    pub imported: std::collections::HashSet<String>,
 }
 
 fn duplicate(span: Span, message: String, first: Span) -> Error {
@@ -35,7 +37,7 @@ fn two_places(span: Span, message: String, other: Span, other_note: &str) -> Err
 
 impl<'a> Types<'a> {
     pub fn new(structs: &[&'a StructDecl], enums: &[&'a EnumDecl]) -> Result<Self> {
-        let mut types = Types { structs: HashMap::new(), enums: HashMap::new(), constructors: HashMap::new(), globals: HashMap::new(), scope_outputs: HashMap::new() };
+        let mut types = Types { structs: HashMap::new(), enums: HashMap::new(), constructors: HashMap::new(), globals: HashMap::new(), scope_outputs: HashMap::new(), imported: Default::default() };
         let mut seen: HashMap<String, Span> = HashMap::new();
         let names = structs.iter().map(|s| &s.name).chain(enums.iter().map(|e| &e.name));
         for name in names {
@@ -84,10 +86,19 @@ impl<'a> Types<'a> {
         let Some(candidates) = self.constructors.get(&case) else {
             return Err(self.unknown_constructor(&c.case));
         };
-        // The program's own enumerations hide the standard library's.
-        let own: Vec<&'a EnumDecl> =
+        // The program's own enumerations hide those of the modules it uses,
+        // which hide the standard library's, as Catala's
+        // `get_possible_c_uids` does.
+        let not_stdlib: Vec<&'a EnumDecl> =
             candidates.iter().copied().filter(|d| !crate::builtins::is_stdlib_type(&d.name.to_string())).collect();
-        let candidates = if own.is_empty() { candidates.clone() } else { own };
+        let own: Vec<&'a EnumDecl> = not_stdlib.iter().copied().filter(|d| !self.imported.contains(&d.name.to_string())).collect();
+        let candidates = if !own.is_empty() {
+            own
+        } else if !not_stdlib.is_empty() {
+            not_stdlib
+        } else {
+            candidates.clone()
+        };
         let decl = match &c.enumeration {
             Some(enumeration) => {
                 let Some(decl) = self.enums.get(&enumeration.to_string()) else {
