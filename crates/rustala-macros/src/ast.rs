@@ -97,6 +97,10 @@ pub enum Type {
     /// `anything of type t`, a type variable of a top-level definition. A
     /// bare `anything` is a variable of its own, named `anything_<n>`.
     Var(Ident),
+    /// `code_location`. `true` for a parameter marked
+    /// `#[implicit_position_argument]`, which callers do not pass: each call
+    /// passes its own position.
+    Location(bool),
 }
 
 impl Type {
@@ -126,6 +130,11 @@ impl Type {
         }
     }
 
+    /// The parameters a caller passes: all but `#[implicit_position_argument]` ones.
+    pub fn explicit_params(params: &[(Ident, Type)]) -> usize {
+        params.iter().filter(|(_, t)| !matches!(t, Type::Location(true))).count()
+    }
+
     /// The first type variable in this type, if any.
     pub fn first_var(&self) -> Option<&Ident> {
         let mut vars = Vec::new();
@@ -147,6 +156,7 @@ impl PartialEq for Type {
             (Type::Tuple(a), Type::Tuple(b)) => a == b,
             (Type::List(a), Type::List(b)) | (Type::Optional(a), Type::Optional(b)) => a == b,
             (Type::Var(a), Type::Var(b)) => a == b,
+            (Type::Location(_), Type::Location(_)) => true,
             (Type::Function(a, r), Type::Function(b, s)) => {
                 r == s && a.len() == b.len() && a.iter().zip(b).all(|((_, x), (_, y))| x == y)
             }
@@ -164,6 +174,7 @@ impl std::fmt::Display for Type {
             Type::Boolean => write!(f, "boolean"),
             Type::Date => write!(f, "date"),
             Type::Duration => write!(f, "duration"),
+            Type::Location(_) => write!(f, "code_location"),
             Type::Named(name) => write!(f, "{}", crate::builtins::display_name(&name.to_string())),
             Type::Var(name) if name.to_string().starts_with("anything_") => write!(f, "anything"),
             Type::Var(name) => write!(f, "anything of type {name}"),
@@ -175,7 +186,13 @@ impl std::fmt::Display for Type {
                 write!(f, "({})", types.join(", "))
             }
             Type::Function(params, result) => {
-                let params: Vec<String> = params.iter().map(|(name, ty)| format!("{name} content {ty}")).collect();
+                let params: Vec<String> = params
+                    .iter()
+                    .map(|(name, ty)| match ty {
+                        Type::Location(true) => format!("#[implicit_position_argument] {name} content {ty}"),
+                        _ => format!("{name} content {ty}"),
+                    })
+                    .collect();
                 write!(f, "{result} depends on {}", params.join(", "))
             }
         }

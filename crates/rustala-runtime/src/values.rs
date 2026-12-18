@@ -251,3 +251,42 @@ mod tests {
         assert_eq!("-1.25".parse::<Decimal>().unwrap(), Decimal(BigRational::new((-5).into(), 4.into())));
     }
 }
+
+/// Catala `code_location`: where in the source a call is written. A
+/// parameter marked `#[implicit_position_argument]` receives the position of
+/// each call, which the caller does not write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct CodeLocation {
+    pub file: &'static str,
+    pub start_line: u32,
+    /// From 1, as Catala counts.
+    pub start_column: u32,
+    pub end_line: u32,
+    /// The column just after the last character.
+    pub end_column: u32,
+}
+
+impl CodeLocation {
+    /// The position of a name `length` characters long, on one line.
+    pub fn of_name(file: &'static str, line: u32, column: u32, length: u32) -> Self {
+        CodeLocation { file, start_line: line, start_column: column, end_line: line, end_column: column + length }
+    }
+}
+
+/// As Catala prints it: `file:line.start-end`, or
+/// `file:line.start-endline-end` over several lines.
+impl fmt::Display for CodeLocation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.start_line == self.end_line {
+            write!(f, "{}:{}.{}-{}", self.file, self.start_line, self.start_column, self.end_column)
+        } else {
+            write!(f, "{}:{}.{}-{}-{}", self.file, self.start_line, self.start_column, self.end_line, self.end_column)
+        }
+    }
+}
+
+impl crate::ops::Equal for CodeLocation {
+    fn equal(&self, other: &Self, _: crate::ops::Site) -> Result<bool, crate::Error> {
+        Ok(self == other)
+    }
+}
