@@ -327,6 +327,17 @@ fn parse_type(input: ParseStream) -> Result<Type> {
         words(input, &["optional", "of"])?;
         return Ok(Type::Optional(Box::new(parse_type(input)?)));
     }
+    if let Some((first, _)) = input.cursor().ident() {
+        if crate::builtins::is_module(&first.to_string()) && input.peek2(Token![.]) {
+            let ident = name(input, "a type")?;
+            input.parse::<Token![.]>()?;
+            let ty = name(input, "a type")?;
+            return match crate::builtins::enum_type(&ident.to_string(), &ty.to_string()) {
+                Some(internal) => Ok(Type::Named(Ident::new(&internal.to_string(), ty.span()))),
+                None => Err(syn::Error::new(ty.span(), format!("`{ident}.{ty}` is not a type of Catala's standard library that rustala supports"))),
+            };
+        }
+    }
     let ident = qualified_name(input, "a type")?;
     Ok(match ident.to_string().as_str() {
         "integer" => Type::Integer,
@@ -445,7 +456,7 @@ fn constructor_name(input: ParseStream) -> Result<Ident> {
     Ident::parse_any(input)
 }
 
-/// `Case` or `Enum.Case`.
+/// `Case`, `Enum.Case` or `Module.Enum.Case`.
 fn parse_constructor(input: ParseStream) -> Result<Constructor> {
     if let Some(module) = module_prefix(input)? {
         let enumeration = crate::modules::mangle_public(&module, &constructor_name(input)?)?;
@@ -453,6 +464,24 @@ fn parse_constructor(input: ParseStream) -> Result<Constructor> {
         return Ok(Constructor { enumeration: Some(enumeration), case: constructor_name(input)? });
     }
     let first = constructor_name(input)?;
+    if crate::builtins::is_module(&first.to_string()) && input.peek(Token![.]) {
+        let fork = input.fork();
+        fork.parse::<Token![.]>()?;
+        if constructor_name(&fork).is_ok() && fork.peek(Token![.]) {
+            input.parse::<Token![.]>()?;
+            let enumeration: Ident = Ident::parse_any(input)?;
+            input.parse::<Token![.]>()?;
+            let case = constructor_name(input)?;
+            let Some(internal) = crate::builtins::enum_type(&first.to_string(), &enumeration.to_string()) else {
+                return Err(syn::Error::new(
+                    enumeration.span(),
+                    format!("`{first}.{enumeration}` is not an enumeration of Catala's standard library that rustala supports"),
+                ));
+            };
+            let internal = Ident::new(&internal.to_string(), enumeration.span());
+            return Ok(Constructor { enumeration: Some(internal), case });
+        }
+    }
     if input.peek(Token![.]) {
         let fork = input.fork();
         fork.parse::<Token![.]>()?;

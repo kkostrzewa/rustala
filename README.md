@@ -33,7 +33,7 @@ construct for construct.
 | `crates/rustala` | Crate that users depend on: re-exports the runtime and the macro | |
 | `crates/rustala/tests/income_tax.rs` | Catala tutorial's income tax example | Passing |
 | `crates/rustala/tests/semantics.rs` | Exceptions, nested exceptions, conflicts, evaluation order, literals | Passing |
-| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload` and part of `tests/stdlib/date` and `tests/stdlib/list`, ported (some of them) | Passing |
+| `crates/rustala/tests/catala_conformance.rs` | Catala's own `tests/exception`, `tests/default`, `tests/enum`, `tests/scope`, `tests/func`, `tests/arithmetic`, `tests/dec` (with their rounding tests), `tests/money`, `tests/date`, `tests/assertions` and `tests/array` programs, `tests/tuples`, and the sub-scope, `let` and top-level definition tests of `tests/io`, `tests/struct`, `tests/trace` and `tests/name_resolution`, `tests/typing/good/overload`, `tests/stdlib/date` and part of `tests/stdlib/list`, ported (some of them) | Passing |
 | `crates/rustala/tests/catala_modules.rs` | Catala's own `tests/modules` programs without external code, and the module tests of `tests/name_resolution`, ported | Passing |
 | `crates/rustala/tests/catala_variable_state.rs` | Catala's own `tests/variable_state` programs, ported | Passing |
 | `crates/rustala/tests/catala_basics.rs` | Catala tests of booleans, literals, input/output kinds, structures, `let`, name resolution (Greek and Cyrillic names), and the programs of some backend and IR tests, ported; their rejected programs (`tests/typing/bad`, `tests/parsing/bad`, `tests/struct/bad` and others) are in `compile_fail/` | Passing |
@@ -123,7 +123,12 @@ construct for construct.
   `Integer.sum`, `Decimal.sum`, `Money.sum`, `Duration.sum`, `List.sequence`,
   `List.reverse`, `List.remove_nth_element`, `List.remove_first_element`,
   `List.remove_last_element`, `List.nth_element`, `List.first_element`,
-  `List.last_element`
+  `List.last_element`, and the enumerations `Date.Month` and
+  `Date.Day_of_week` (Rust `rustala::runtime::stdlib::date::Month` and
+  `DayOfWeek`) with `Date.month_to_integer`, `Date.integer_to_month` and
+  `Date.day_of_week`. Their cases can be written `January` or
+  `Date.Month.January`; a program's own enumeration with a case of the same
+  name takes precedence over the standard library's
 - Lists: `[a; b; c]`, `l1 ++ l2`, `l contains e`, `number of l`,
   `exists x among l such that p`, `for all x among l we have p`,
   `map each x among l [such that p] to e`, `list of x among l such that p`,
@@ -264,8 +269,7 @@ alternatives of an or-pattern. Rust's type checker catches type errors
 operator, but the message names Rust types such as `BigInt`.
 
 Not supported yet: Catala's `--no-fail-on-assert` mode, the standard library's
-`Date.Month` and `Date.Day_of_week` enumerations and the functions that use
-them (`Date.day_of_week`), its other modules (`MonthYear`, `Period`, ...)
+other modules (`MonthYear`, `Period`, ...)
 and other functions of `Integer`, `Decimal` and `Money`, polymorphic
 functions (`anything of type t`).
 A value whose type Catala leaves open, such as `Absent` or `[]` that nothing

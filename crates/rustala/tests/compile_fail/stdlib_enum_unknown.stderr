@@ -1,0 +1,5 @@
+error: `Date.Season` is not a type of Catala's standard library that rustala supports
+ --> tests/compile_fail/stdlib_enum_unknown.rs:4:27
+  |
+4 |     output s content Date.Season
+  |                           ^^^^^^

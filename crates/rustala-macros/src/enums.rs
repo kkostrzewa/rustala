@@ -84,18 +84,24 @@ impl<'a> Types<'a> {
         let Some(candidates) = self.constructors.get(&case) else {
             return Err(self.unknown_constructor(&c.case));
         };
+        // The program's own enumerations hide the standard library's.
+        let own: Vec<&'a EnumDecl> =
+            candidates.iter().copied().filter(|d| !crate::builtins::is_stdlib_enum(&d.name.to_string())).collect();
+        let candidates = if own.is_empty() { candidates.clone() } else { own };
         let decl = match &c.enumeration {
             Some(enumeration) => {
                 let Some(decl) = self.enums.get(&enumeration.to_string()) else {
-                    return Err(Error::new(enumeration.span(), format!("unknown enumeration `{enumeration}`")));
+                    let shown = crate::builtins::display_name(&enumeration.to_string());
+                    return Err(Error::new(enumeration.span(), format!("unknown enumeration `{shown}`")));
                 };
-                if !candidates.iter().any(|d| d.name == decl.name) {
-                    return Err(Error::new(c.case.span(), format!("Enum {enumeration} does not contain case {case}.")));
+                if !self.constructors[&case].iter().any(|d| d.name == decl.name) {
+                    let shown = crate::builtins::display_name(&enumeration.to_string());
+                    return Err(Error::new(c.case.span(), format!("Enum {shown} does not contain case {case}.")));
                 }
                 *decl
             }
             None if candidates.len() > 1 => {
-                let names: Vec<String> = candidates.iter().map(|d| d.name.to_string()).collect();
+                let names: Vec<String> = candidates.iter().map(|d| crate::builtins::display_name(&d.name.to_string())).collect();
                 return Err(Error::new(
                     c.case.span(),
                     format!(
@@ -271,6 +277,13 @@ fn edit_distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+/// The Rust path of an enumeration: its name, or the runtime's type for the
+/// standard library's.
+pub fn path(e: &EnumDecl) -> TokenStream {
+    let name = &e.name;
+    crate::builtins::enum_path(&name.to_string()).unwrap_or_else(|| quote!(#name))
+}
+
 pub fn enumeration(e: &EnumDecl, rust_type: impl Fn(&Type) -> TokenStream, docs: TokenStream) -> TokenStream {
     let name = &e.name;
     let cases = e.cases.iter().map(|(case, content)| match content {
@@ -316,7 +329,7 @@ impl Resolved<'_, '_> {
                 (_, Binding::Tuple(names, _)) => quote!(::core::option::Option::Some((#(#names),*))),
             };
         }
-        let enumeration = &self.decl.name;
+        let enumeration = path(self.decl);
         let (case, content) = &self.decl.cases[self.index];
         match (&self.pattern.binding, content) {
             (Binding::None, None) | (Binding::One(_), None) => quote!(#enumeration::#case),
@@ -345,7 +358,8 @@ pub fn resolve_alternatives<'a, 'p>(
                     pattern.constructor.case.span(),
                     format!(
                         "This case matches a constructor of enumeration {} but previous cases were matching constructors of enumeration {}.",
-                        decl.name, previous.name
+                        crate::builtins::display_name(&decl.name.to_string()),
+                        crate::builtins::display_name(&previous.name.to_string())
                     ),
                 ));
             }
@@ -502,7 +516,7 @@ pub fn check_match<'a, 'p>(types: &Types<'a>, arms: &'p [Arm], span: Span) -> Re
                 format!(
                     "The {noun} {} of enum {} {verb} missing from this pattern matching",
                     missing.join(", "),
-                    enumeration.name
+                    crate::builtins::display_name(&enumeration.name.to_string())
                 ),
             ));
         }
@@ -518,7 +532,7 @@ pub fn check_scrutinee(ty: Option<Type>, enumeration: &EnumDecl, span: Span) -> 
         Some(Type::Named(name)) if name == enumeration.name && !enumeration.builtin => Ok(()),
         Some(ty) => Err(Error::new(
             span,
-            format!("Incompatible types: got {ty}, expected {}", enumeration.name),
+            format!("Incompatible types: got {ty}, expected {}", crate::builtins::display_name(&enumeration.name.to_string())),
         )),
         None => Ok(()),
     }

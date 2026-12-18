@@ -1,8 +1,8 @@
 //! The parts of Catala's standard library that Rustala supports: the
-//! functions of its `Date` and `Duration` modules (`stdlib/date_en.catala_en`
-//! and `stdlib/duration_en.catala_en` in the Catala repository) that need no
-//! named months, the `sum` of each number type, and the `List` functions
-//! that need no `optional`.
+//! functions and enumerations of its `Date` and `Duration` modules
+//! (`stdlib/date_en.catala_en` and `stdlib/duration_en.catala_en` in the
+//! Catala repository), the `sum` of each number type, and the `List`
+//! functions that need no `optional`.
 //!
 //! `rustala!` turns `Date.get_year of d` into `stdlib::date::get_year(&d, site)`.
 //! Every function takes its arguments by reference and the [`Site`] of the
@@ -117,6 +117,111 @@ pub mod date {
         Ok(!is_old_enough_rounding_up(birth_date, age, at_date, site)?)
     }
 
+    /// Catala's `Date.Month`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum Month {
+        January,
+        February,
+        March,
+        April,
+        May,
+        June,
+        July,
+        August,
+        September,
+        October,
+        November,
+        December,
+    }
+
+    const MONTHS: [Month; 12] = [
+        Month::January,
+        Month::February,
+        Month::March,
+        Month::April,
+        Month::May,
+        Month::June,
+        Month::July,
+        Month::August,
+        Month::September,
+        Month::October,
+        Month::November,
+        Month::December,
+    ];
+
+    /// Catala's `Date.Day_of_week`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub enum DayOfWeek {
+        Monday,
+        Tuesday,
+        Wednesday,
+        Thursday,
+        Friday,
+        Saturday,
+        Sunday,
+    }
+
+    const DAYS: [DayOfWeek; 7] = [
+        DayOfWeek::Monday,
+        DayOfWeek::Tuesday,
+        DayOfWeek::Wednesday,
+        DayOfWeek::Thursday,
+        DayOfWeek::Friday,
+        DayOfWeek::Saturday,
+        DayOfWeek::Sunday,
+    ];
+
+    impl std::fmt::Display for Month {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{self:?}")
+        }
+    }
+
+    impl std::fmt::Display for DayOfWeek {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "{self:?}")
+        }
+    }
+
+    impl crate::ops::Equal for Month {
+        fn equal(&self, other: &Self, _: Site) -> Result<bool, Error> {
+            Ok(self == other)
+        }
+    }
+
+    impl crate::ops::Equal for DayOfWeek {
+        fn equal(&self, other: &Self, _: Site) -> Result<bool, Error> {
+            Ok(self == other)
+        }
+    }
+
+    /// The number of a month, from 1 for January to 12 for December.
+    pub fn month_to_integer(m: &Month, _: Site) -> Result<Integer, Error> {
+        Ok(BigInt::from(*m as u8 + 1))
+    }
+
+    /// The month of a number from 1 to 12. Fails otherwise, with the error
+    /// Catala raises: the invalid date `|-1-1-1|`.
+    pub fn integer_to_month(i: &Integer, site: Site) -> Result<Month, Error> {
+        match i.to_usize() {
+            Some(n @ 1..=12) => Ok(MONTHS[n - 1]),
+            _ => {
+                let minus_one = BigInt::from(-1);
+                Err(Error::InvalidDate {
+                    year: minus_one.clone(),
+                    month: minus_one.clone(),
+                    day: minus_one,
+                    file: site.file,
+                    line: site.line,
+                })
+            }
+        }
+    }
+
+    /// The day of the week of a date.
+    pub fn day_of_week(d: &Date, _: Site) -> Result<DayOfWeek, Error> {
+        Ok(DAYS[d.weekday() as usize])
+    }
 }
 
 pub mod duration {
