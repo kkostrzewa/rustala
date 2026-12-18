@@ -1,0 +1,11 @@
+error: Variable doubled is not a declared output of scope Inner.
+  --> tests/compile_fail/scope_qualified_field_not_output.rs:19:15
+   |
+19 |       t.Inner.doubled
+   |               ^^^^^^^
+
+error: scope Inner is declared here
+ --> tests/compile_fail/scope_qualified_field_not_output.rs:4:21
+  |
+4 |   declaration scope Inner:
+  |                     ^^^^^

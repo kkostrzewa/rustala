@@ -35,19 +35,21 @@ library on main (`STDLIB_ON_MAIN` in `src/features.rs`) predates PRs 10–40.
 With it, no failing program uses a feature the survey detects: every failure
 left is a bug or a construct it does not detect.
 
-## What fails on main, with externals
+## What fails, with externals
 
-By programs each would unblock. `rustala!` stops at its first error, so a fix
+Since the main run above, a field qualified by a scope's name (`x.Scope.f`,
+for the scope's output structure) compiles: 8 of the 10 `aides_logement`
+programs now do, and catala-examples gives 54 of 59, with 114 of 114 test
+scopes passing. What is left, by programs each would unblock. `rustala!` stops at its first error, so a fix
 may uncover more behind it, above all in the 28,000-line `aides_logement`.
 
 | Programs | Cause | Programs failing |
 |---|---|---|
-| 10 | A field qualified by a scope name, `x.Scope.field` (the scope's output structure); `x.Struct.field` works | all of `aides_logement` |
+| 3 | A constructor that two enumerations define, chosen by its expected type (a structure field's type, a match's subject) | `aides_logement` (2: `SituationObligationScolaire` in both `Allocations_familiales` and `Prestations_familiales`), probably `name_resolution/good/ambiguous_constr` (its two enumerations come from a module and its sub-module; not checked against Catala's resolution rules) |
 | 3 | French standard library names of `Period`: its fields `début`/`fin`, the type `Période` | `asp/bcae7` (2), `json/good/alltypes_fr` |
 | 2 | The transpiler writes `#[json = ...]` as a comment instead of emitting it | `modules/good/text_use`, `text_dict_use` |
 | 2 | `code_location` and implicit position arguments: mismatched types | `attributes/good/implicit_pos`, `json/good/locations` |
 | 1 | A module's own `Period` does not shadow the standard library's | `us_tax_code/tests/test_section_121` |
-| 1 | A constructor of an enumeration in a used module's sub-module reported as ambiguous | `name_resolution/good/ambiguous_constr` |
 | 1 | `let` polymorphism: mismatched types | `typing/good/poly_letin` |
 | 1 | A type variable nothing determines (fixed by the experimental PR 41) | `array/good/sort2` |
 

@@ -1771,12 +1771,18 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
         // Lowered by `states::lower`.
         Expr::State(..) => unreachable!(),
         Expr::AsStruct(base, name) => {
-            if !cx.types.structs.contains_key(&name.to_string()) {
+            // `x.S.f` names the structure `S`, or a scope `S` for its
+            // output structure, as Catala allows.
+            let ty = if cx.types.structs.contains_key(&name.to_string()) {
+                name.clone()
+            } else if cx.scopes.contains_key(&name.to_string()) {
+                format_ident!("{}Out", name)
+            } else {
                 return Err(Error::new(name.span(), format!("`{name}` is not a structure")));
-            }
+            };
             let base = expr(base, cx, locals)?;
             let value = Ident::new("value", proc_macro2::Span::mixed_site());
-            quote_spanned!(name.span()=> { let #value: #name = #base; #value })
+            quote_spanned!(name.span()=> { let #value: #ty = #base; #value })
         }
         Expr::Replace(base, fields, span) => {
             let base = expr(base, cx, locals)?;
@@ -1794,9 +1800,11 @@ fn expr(e: &Expr, cx: &Cx, locals: &[Local]) -> Result<TokenStream> {
             quote_spanned!(*span=> { let mut #value = #base; #(#sets)* #value })
         }
         Expr::Field(base, field) => {
-            if let Expr::ScopeCall(scope, ..) = base.as_ref() {
-                if let Some(callee) = cx.scopes.get(&scope.to_string()) {
-                    check_output(callee, field)?;
+            if let Expr::ScopeCall(scope, ..) | Expr::AsStruct(_, scope) = base.as_ref() {
+                if !cx.types.structs.contains_key(&scope.to_string()) {
+                    if let Some(callee) = cx.scopes.get(&scope.to_string()) {
+                        check_output(callee, field)?;
+                    }
                 }
             }
             let base = expr(base, cx, locals)?;
