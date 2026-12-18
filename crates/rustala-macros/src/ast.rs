@@ -231,7 +231,7 @@ pub struct Exception {
     pub span: Span,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum BinOp {
     Add,
     Sub,
@@ -245,9 +245,14 @@ pub enum BinOp {
     Ge,
     And,
     Or,
+    Xor,
 }
 
 pub enum Expr {
+    /// `e but replace { -- f: v }`.
+    Replace(Box<Expr>, Vec<(Ident, Expr)>, Span),
+    /// `e.S`, as in `x.S.f`: `e`, which must be a structure `S`.
+    AsStruct(Box<Expr>, Ident),
     Integer(String, Span),
     Decimal(String, Span),
     Percent(String, Span),
@@ -432,7 +437,8 @@ impl Expr {
             | Expr::Builtin(..)
             | Expr::Impossible(..)
             | Expr::Var(_) => vec![],
-            Expr::Field(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) | Expr::Convert(_, b, _) => vec![b],
+            Expr::Field(b, _) | Expr::AsStruct(b, _) | Expr::Neg(b, _) | Expr::Not(b, _) | Expr::TupleIndex(b, ..) | Expr::DecimalOf(b, _) | Expr::Convert(_, b, _) => vec![b],
+            Expr::Replace(b, fields, _) => std::iter::once(b.as_ref()).chain(fields.iter().map(|(_, e)| e)).collect(),
             Expr::Call(f, args, _) => std::iter::once(f.as_ref()).chain(args).collect(),
             Expr::Binary(_, a, b, _) | Expr::Let(_, a, b) => vec![a, b],
             Expr::List(items, _) => items.iter().collect(),
@@ -465,7 +471,12 @@ impl Expr {
                     out.push(name)
                 }
             }
+            Expr::Replace(base, fields, _) => {
+                base.free_variables(bound, out);
+                fields.iter().for_each(|(_, e)| e.free_variables(bound, out));
+            }
             Expr::Field(base, _)
+            | Expr::AsStruct(base, _)
             | Expr::Neg(base, _)
             | Expr::Not(base, _)
             | Expr::TupleIndex(base, ..)

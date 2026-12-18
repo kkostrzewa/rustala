@@ -4559,3 +4559,455 @@ mod array_sort {
         check!(tsort5(&Tsort5In {}).unwrap(), ["1", "2"], ["1", "2", "3", "400", "5", "6", "7"], ["1.0", "2.0", "3.0", "4.0"]);
     }
 }
+
+/// tests/bool/good/test_bool.catala_en
+mod bool_test_bool {
+    use super::*;
+    rustala! {
+       declaration scope TestBool:
+        context output foo content boolean
+        context output bar content integer
+
+      scope TestBool:
+        definition bar equals 1
+        definition foo under condition bar >= 0 consequence equals true
+        definition foo under condition bar < 0 consequence equals false
+    }
+
+    #[test]
+    fn catala() {
+        let out = test_bool(&TestBoolIn { foo: None, bar: None }).unwrap();
+        assert_eq!((out.foo, out.bar), (true, 1.into()));
+    }
+}
+
+/// tests/bool/good/test_xor.catala_en
+mod bool_test_xor {
+    use super::*;
+    rustala! {
+       declaration scope TestXor:
+        context output t_xor_t content boolean
+        context output t_xor_f content boolean
+        context output f_xor_t content boolean
+        context output f_xor_f content boolean
+
+      scope TestXor:
+        definition t_xor_t equals true xor true
+        definition f_xor_t equals false xor true
+        definition t_xor_f equals true xor false
+        definition f_xor_f equals false xor false
+    }
+
+    #[test]
+    fn catala() {
+        let out = test_xor(&TestXorIn { t_xor_t: None, t_xor_f: None, f_xor_t: None, f_xor_f: None }).unwrap();
+        assert_eq!((out.t_xor_t, out.t_xor_f, out.f_xor_t, out.f_xor_f), (false, true, true, false));
+    }
+}
+
+/// tests/bool/good/test_precedence.catala_en
+mod bool_test_precedence {
+    use super::*;
+    rustala! {
+       declaration scope TestBool:
+        context output foo content boolean
+
+      scope TestBool:
+        definition foo equals true and not false and false = false
+    }
+
+    #[test]
+    fn catala() {
+        assert!(test_bool(&TestBoolIn { foo: None }).unwrap().foo);
+    }
+}
+
+/// tests/arithmetic/good/trivial.catala_en
+mod arithmetic_trivial {
+    use super::*;
+    rustala! {
+       declaration scope A:
+        output w content decimal
+        output m content money
+
+      scope A:
+        definition w equals 12312.1231231231
+        definition m equals $12345678
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!(out.w.to_string(), "12312.123123…");
+        assert_eq!(out.m, Money::from_units(12345678));
+    }
+}
+
+/// tests/struct/good/simple.catala_en
+mod struct_simple {
+    use super::*;
+    rustala! {
+      declaration structure S:
+        data x content integer
+        data y content integer
+
+       declaration scope A:
+        context output s content S
+        context output z content integer
+
+      scope A:
+        definition s equals S {
+          -- x : 1
+          -- y : 2
+        }
+        definition z equals s.x + s.y
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { s: None, z: None }).unwrap();
+        assert_eq!(out.s, S { x: 1.into(), y: 2.into() });
+        assert_eq!(out.z, 3.into());
+    }
+}
+
+/// tests/struct/good/ambiguous_fields.catala_en
+mod struct_ambiguous_fields {
+    use super::*;
+    rustala! {
+      declaration structure Foo:
+        data f content integer
+
+      declaration structure Bar:
+        data f content integer
+
+       declaration scope A:
+        internal x content Foo
+        output y content integer
+
+      scope A:
+        definition x equals Foo { -- f: 1 }
+        definition y equals x.f
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(a(&AIn {}).unwrap().y, 1.into());
+    }
+}
+
+/// tests/struct/good/same_name_fields.catala_en
+mod struct_same_name_fields {
+    use super::*;
+    rustala! {
+      declaration structure Foo:
+        data f content integer
+
+      declaration structure Bar:
+        data f content integer
+
+       declaration scope A:
+        context output x content Foo
+        context output y content integer
+
+      scope A:
+        definition x equals Foo { -- f: 1 }
+        definition y equals x.Foo.f
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn { x: None, y: None }).unwrap();
+        assert_eq!(out.x, Foo { f: 1.into() });
+        assert_eq!(out.y, 1.into());
+    }
+}
+
+/// tests/struct/good/struct_update.catala_en
+mod struct_update {
+    use super::*;
+    rustala! {
+      declaration structure Str:
+        data fld1 content integer
+        data fld2 content money
+        data fld3 content date
+
+       declaration scope S:
+        internal s0 content Str
+        output s1 content Str
+        output s2 content Str
+        output s3 content Str
+        output s4 content Str
+        output s5 content Str
+
+      scope S:
+        definition s0 equals Str {
+          -- fld1: 0
+          -- fld2: $1
+          -- fld3: |2003-01-01|
+        }
+        definition s1 equals s0 but replace { -- fld1: 99 }
+        definition s2 equals s0 but replace { -- fld2: $99 }
+        definition s3 equals s2 but replace { -- fld1: 99 -- fld3: |2099-01-01| }
+        definition s4 equals s3 but replace { -- fld1: 100 -- fld2: $100 -- fld3: |2100-01-01| }
+        definition s5 equals s0
+          but replace { -- fld1: 99 }
+          but replace { -- fld2: $99 }
+          but replace { -- fld1: 100 -- fld3 : |2100-01-01| }
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn {}).unwrap();
+        let str = |f1: i64, f2: i64, f3: &str| Str { fld1: f1.into(), fld2: Money::from_units(f2), fld3: date(f3) };
+        assert_eq!(out.s1, str(99, 1, "2003-01-01"));
+        assert_eq!(out.s2, str(0, 99, "2003-01-01"));
+        assert_eq!(out.s3, str(99, 99, "2099-01-01"));
+        assert_eq!(out.s4, str(100, 100, "2100-01-01"));
+        assert_eq!(out.s5, str(100, 99, "2100-01-01"));
+    }
+}
+
+/// tests/name_resolution/good/out_of_order.catala_en
+mod name_resolution_out_of_order {
+    use super::*;
+    rustala! {
+       declaration scope S:
+        context output a content A
+        context output b content B
+
+      declaration structure A:
+         data x content integer
+         data y content B
+
+      declaration structure B:
+         data y content boolean
+         data z content decimal
+
+      scope S:
+         definition b equals B { -- y: true -- z: 0.0}
+         definition a equals A { -- x: 0 -- y : b }
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn { a: None, b: None }).unwrap();
+        let b = B { y: true, z: "0.0".parse().unwrap() };
+        assert_eq!(out.a, A { x: 0.into(), y: b.clone() });
+        assert_eq!(out.b, b);
+    }
+}
+
+/// tests/name_resolution/good/let_in.catala_en
+mod name_resolution_let_in {
+    use super::*;
+    rustala! {
+       declaration scope S:
+        context output a content A
+        context output b content B
+
+      declaration structure A:
+         data x content decimal
+         data y content B
+
+      declaration structure B:
+         data y content boolean
+         data z content decimal
+
+      scope S:
+         definition b equals let b equals 42 in B { -- y: true -- z: decimal of b}
+         definition a equals
+           let b equals
+             if b.y
+             then B { -- y: false -- z: -1.0 }
+             else B { -- y: true  -- z: -2.0 }
+           in
+           let a equals 2.0 * b.z in
+           A { -- x: a -- y : b }
+
+       declaration scope S2:
+         x scope S
+         output y content integer
+
+      scope S2:
+        definition y equals
+          let x equals 0 in
+          x + 1
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn { a: None, b: None }).unwrap();
+        let d = |x: &str| x.parse::<Decimal>().unwrap();
+        assert_eq!(out.a, A { x: d("-2.0"), y: B { y: false, z: d("-1.0") } });
+        assert_eq!(out.b, B { y: true, z: d("42.0") });
+        assert_eq!(s2(&S2In {}).unwrap().y, 1.into());
+    }
+}
+
+/// tests/io/good/all_io.catala_en
+mod io_all_io {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        internal a content integer
+        output b content integer
+        input c content integer
+        input output d content integer
+        context e content integer
+        context output f content integer
+
+
+      scope A:
+        definition a equals 0
+        definition b equals a + 1
+        definition e equals b + c + d + 1
+        definition f equals e + 1
+    }
+
+    #[test]
+    fn catala() {
+        // derived: Catala's test only compiles the program.
+        let out = a(&AIn { c: 1.into(), d: 2.into(), e: None, f: None }).unwrap();
+        assert_eq!((out.b, out.d, out.f), (1.into(), 2.into(), 6.into()));
+        let out = a(&AIn { c: 1.into(), d: 2.into(), e: Some(10.into()), f: None }).unwrap();
+        assert_eq!(out.f, 11.into());
+    }
+}
+
+/// tests/monomorphisation/good/context_var.catala_en
+mod monomorphisation_context_var {
+    use super::*;
+    rustala! {
+       declaration scope TestXor:
+        context output t content boolean
+
+      scope TestXor:
+        definition t equals true
+
+       declaration scope TestXor2:
+        t scope TestXor
+        output o content boolean
+
+      scope TestXor2:
+        definition o equals t.t
+    }
+
+    #[test]
+    fn catala() {
+        // derived: Catala's test only compiles the program.
+        assert!(test_xor2(&TestXor2In {}).unwrap().o);
+    }
+}
+
+/// tests/trace/good/let_in.catala_en
+mod trace_let_in {
+    use super::*;
+    rustala! {
+      declaration scope T:
+        output r content integer
+
+      scope T:
+        definition r equals
+          let x equals 3 in
+          let (y, z, a, b) equals (1, 2, 3, 4) in
+          x + y + z + a + b
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(t(&TIn {}).unwrap().r, 13.into());
+    }
+}
+
+/// tests/tuples/good/letin.catala_en
+mod tuples_letin {
+    use super::*;
+    rustala! {
+      declaration foo content integer
+        equals
+        let a equals (1, 2) in 0
+    }
+
+    #[test]
+    fn catala() {
+        assert_eq!(foo().unwrap(), 0.into());
+    }
+}
+
+/// tests/scope/bad/scope.catala_en
+mod scope_bad_scope {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output a content integer
+        output b content integer
+        internal c content boolean
+
+      scope A:
+        definition c equals false
+        definition a under condition c consequence equals 42
+        definition a under condition not c consequence equals 0
+        definition b under condition not c consequence equals 1337
+        definition b under condition not c consequence equals 0
+    }
+
+    #[test]
+    fn catala() {
+        // Catala: conflict between multiple valid consequences.
+        match a(&AIn {}) {
+            Err(Error::Conflict { variable, applicable }) => {
+                assert_eq!(variable, "b");
+                assert_eq!(applicable.len(), 2);
+            }
+            other => panic!("expected a conflict, got {other:?}"),
+        }
+    }
+}
+
+/// tests/introspection/bad/durations.catala_en
+mod introspection_bad_durations {
+    use super::*;
+    rustala! {
+      declaration structure St:
+        data a content integer
+        data b content optional of duration
+
+      declaration enumeration E:
+        -- A
+        -- S content St
+
+      declaration scope S1:
+        output o content boolean
+      declaration scope S2:
+        output o content boolean
+      declaration scope S3:
+        output o content boolean
+      declaration scope S4:
+        output o content boolean
+
+      scope S1:
+        definition o equals A > A
+      scope S2:
+        definition o equals
+          S content St { -- a: 12 -- b: Absent } >=
+          S content St { -- a: 12 -- b: Absent }
+      scope S3:
+        definition o equals
+          S content St { -- a: 12 -- b: Present content (3 year + 2 month) } >=
+          S content St { -- a: 12 -- b: Present content 3 year }
+      scope S4:
+        definition o equals
+          S content St { -- a: 12 -- b: Present content (3 year + 2 month + 1 day) } >=
+          S content St { -- a: 12 -- b: Present content 3 year }
+    }
+
+    #[test]
+    fn catala() {
+        assert!(!s1(&S1In {}).unwrap().o);
+        assert!(s2(&S2In {}).unwrap().o);
+        assert!(s3(&S3In {}).unwrap().o);
+        // Catala: ambiguous comparison between durations in different units.
+        assert!(matches!(s4(&S4In {}), Err(Error::UncomparableDurations { .. })));
+    }
+}

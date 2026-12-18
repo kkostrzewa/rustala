@@ -150,6 +150,8 @@ impl<'a> Types<'a> {
                 }
                 _ => None,
             },
+            Expr::AsStruct(_, name) => Some(Type::Named(name.clone())),
+            Expr::Replace(base, ..) => self.static_type(base, vars, locals),
             Expr::TupleIndex(base, index, _) => match self.static_type(base, vars, locals)? {
                 Type::Tuple(types) => types.get(index - 1).cloned(),
                 _ => None,
@@ -178,7 +180,7 @@ impl<'a> Types<'a> {
             }
             Expr::If(_, a, b) => self.static_type(a, vars, locals).or_else(|| self.static_type(b, vars, locals)),
             Expr::Not(..) | Expr::TestPattern(..) => Some(Type::Boolean),
-            Expr::Binary(BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::And | BinOp::Or, ..) => {
+            Expr::Binary(BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge | BinOp::And | BinOp::Or | BinOp::Xor, ..) => {
                 Some(Type::Boolean)
             }
             Expr::Assert(_, body) => self.static_type(body, vars, locals),
