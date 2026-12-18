@@ -75,8 +75,10 @@ construct for construct.
   or `> Using Name as Alias` in a sibling block lets it use the module's
   structures, enumerations, scopes and top-level definitions as `Alias.x`
   (also `Alias.Inner.x` through modules that module uses, and a type's name
-  alone when no type of the block has it). Unlike Catala, every declaration
-  is public: Rustala has no `catala-metadata` blocks
+  alone when no type of the block has it). As in Catala, a module exports
+  only what it declares inside `metadata { ... }` (Catala's ```catala-metadata
+  blocks); a top-level definition can be exported as a signature alone,
+  `declaration x content t`, with its `equals` outside the metadata
 - Variable states: a scope variable declared with `state a state b ...` after
   its type, each state defined with `definition x state a ...` (or `rule x
   state a ...`). In a definition of a later state, `x` is the previous state;

@@ -19,30 +19,35 @@
 
 use rustala::{Decimal, Money};
 
-/// tests/modules/good/mod_def.catala_en. Catala declares `maybe` twice
-/// (signature, then definition); Rustala takes the definition alone.
+/// tests/modules/good/mod_def.catala_en. Its ```catala-metadata block is
+/// `metadata { ... }`: what other modules can use.
 mod mod_def {
     use rustala::rustala;
     rustala! {
       > Module Mod_def
 
-      declaration enumeration Mod_def:
-        -- Yes
-        -- No
-        -- Maybe
-        -- Something content integer
+      metadata {
+        declaration enumeration Mod_def:
+          -- Yes
+          -- No
+          -- Maybe
+          -- Something content integer
 
-      declaration structure Str1:
-        data fld1 content Mod_def
-        data fld2 content integer
+        declaration structure Str1:
+          data fld1 content Mod_def
+          data fld2 content integer
 
-      declaration scope S:
-        output sr content money
-        output e1 content Mod_def
+        declaration scope S:
+          output sr content money
+          output e1 content Mod_def
 
-      declaration half content decimal
-        depends on x content integer
-        equals x / Date.get_year of |0002-01-01|
+        declaration half content decimal
+          depends on x content integer
+          equals x / Date.get_year of |0002-01-01|
+
+        declaration maybe content Mod_def
+          depends on x content Mod_def
+      }
 
       scope S:
         definition sr equals $1,000
@@ -102,11 +107,13 @@ mod mod_middle {
 
       > Using Mod_def
 
-      declaration scope S:
-        input x content integer
-        output o1 content Mod_def.S
-        output o2 content money
-        context output o3 content money
+      metadata {
+        declaration scope S:
+          input x content integer
+          output o1 content Mod_def.S
+          output o2 content money
+          context output o3 content money
+      }
 
       scope S:
         definition o1 equals output of Mod_def.S
@@ -152,24 +159,28 @@ mod mod_def_context {
     rustala! {
       > Module Mod_def_context
 
-      declaration scope S:
-        context output ci content integer
-        context output cm content money
-        context output cfun1 content decimal depends on x content integer
-        input output cfun2 content decimal depends on x content integer
+      metadata {
+        declaration scope S:
+          context output ci content integer
+          context output cm content money
+          context output cfun1 content decimal depends on x content integer
+          input output cfun2 content decimal depends on x content integer
+      }
 
       scope S:
         definition ci equals 0
         definition cm equals $0
         definition cfun1 of x equals x / 2
 
-      declaration third content decimal
-        depends on x content integer
-        equals x / 3
+      metadata {
+        declaration third content decimal
+          depends on x content integer
+          equals x / 3
 
-      declaration quarter content decimal
-        depends on x content integer
-        equals x / 4
+        declaration quarter content decimal
+          depends on x content integer
+          equals x / 4
+      }
 
       declaration scope Stest:
         output o1 content S
@@ -334,12 +345,14 @@ mod mod_def2 {
     rustala! {
       > Module Mod_def2
 
-      declaration scope Si:
-        output x content integer
-      declaration scope S:
-        output x content list of Si
-      declaration scope Mod_def2:
-        output y content integer
+      metadata {
+        declaration scope Si:
+          output x content integer
+        declaration scope S:
+          output x content list of Si
+        declaration scope Mod_def2:
+          output y content integer
+      }
 
       scope Si:
         definition x equals 1
@@ -381,8 +394,10 @@ mod mod_sub_enum {
     rustala! {
       > Module Mod_sub_enum
 
-      declaration enumeration Mod_sub_enum:
-        -- A
+      metadata {
+        declaration enumeration Mod_sub_enum:
+          -- A
+      }
     }
 }
 
@@ -394,8 +409,10 @@ mod mod_enum {
       > Module Mod_enum
       > Using Mod_sub_enum
 
-      declaration enumeration Mod_Enum:
-        -- A
+      metadata {
+        declaration enumeration Mod_Enum:
+          -- A
+      }
     }
 }
 
@@ -426,4 +443,100 @@ fn let_in2() {
 fn mod_enum() {
     // derived: both enumerations exist, each with its own case `A`.
     let _ = (mod_enum::Mod_Enum::A, mod_sub_enum::Mod_sub_enum::A);
+}
+
+/// tests/modules/good/topdef_private_signature.catala_en: a top-level
+/// definition declared twice, once with `equals`. Catala warns that the
+/// signature outside the metadata is useless; Rustala says nothing.
+mod topdef_private_signature {
+    use rustala::rustala;
+    rustala! {
+      > Module Topdef_private_signature
+
+      declaration signature_first content integer
+
+      metadata {
+        declaration signature_first content integer equals 1
+        declaration definition_first content integer equals 2
+      }
+
+      declaration definition_first content integer
+    }
+}
+
+/// Uses the module above: both definitions are public.
+mod topdef_private_signature_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Topdef_private_signature
+
+      declaration scope T:
+        output x content integer
+
+      scope T:
+        definition x equals Topdef_private_signature.signature_first + Topdef_private_signature.definition_first
+    }
+}
+
+#[test]
+fn topdef_private_signature() {
+    // derived: 1 + 2
+    assert_eq!(topdef_private_signature_use::t(&topdef_private_signature_use::TIn {}).unwrap().x, 3.into());
+}
+
+/// tests/modules/bad/mod_def1.catala_en, used by the programs in
+/// `compile_fail/catala_modules_mod_use*.rs`. Only `Public` is exported.
+mod mod_def1 {
+    use rustala::rustala;
+    rustala! {
+      > Module Mod_def1
+
+      metadata {
+        declaration structure Public:
+          data z content integer
+      }
+
+      declaration structure Mod_def:
+        data foo content Public
+
+      declaration enumeration E:
+        -- C content integer
+
+      declaration scope S:
+        internal i content Mod_def
+        context output x content integer
+    }
+}
+
+/// A module exporting a signature whose definition stays private.
+mod signature_only {
+    use rustala::rustala;
+    rustala! {
+      > Module Signature_only
+
+      metadata {
+        declaration rate content decimal
+      }
+
+      declaration rate content decimal equals 0.25
+    }
+}
+
+mod signature_only_use {
+    use rustala::rustala;
+    rustala! {
+      > Using Signature_only
+
+      declaration scope T:
+        output x content decimal
+
+      scope T:
+        definition x equals Signature_only.rate * 2.0
+    }
+}
+
+#[test]
+fn signature_only() {
+    // derived: 0.25 * 2
+    assert_eq!(signature_only_use::t(&signature_only_use::TIn {}).unwrap().x, dec("0.5"));
 }

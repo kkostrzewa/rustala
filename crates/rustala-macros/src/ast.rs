@@ -18,12 +18,16 @@ pub struct Program {
     /// A module named by `> Using` whose declarations have not been loaded
     /// yet: the macro asks that module for them and runs again.
     pub missing: Option<Ident>,
+    /// Names declared in `metadata { ... }`: what a module exports.
+    pub public: Vec<String>,
 }
 
 /// The declarations of a module that another uses.
 pub struct Import {
     pub module: Ident,
     pub items: Vec<Item>,
+    /// Names the module declares but does not export, unmangled.
+    pub private: Vec<String>,
 }
 
 pub enum Item {
@@ -42,6 +46,9 @@ pub struct TopDef {
     pub name: Ident,
     pub ty: Type,
     pub body: Expr,
+    /// `declaration x content t` without `equals`: the definition comes
+    /// elsewhere in the block.
+    pub signature: bool,
 }
 
 /// `declaration structure Name: data field content type ...`

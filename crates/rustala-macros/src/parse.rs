@@ -137,13 +137,13 @@ fn module_prefix(input: ParseStream) -> Result<Option<String>> {
 /// A name, possibly qualified by a module: `S` or `Mod.S`.
 fn qualified_name(input: ParseStream, what: &str) -> Result<Ident> {
     match module_prefix(input)? {
-        Some(module) => Ok(crate::modules::mangle(&module, &Ident::parse_any(input)?)),
+        Some(module) => crate::modules::mangle_public(&module, &Ident::parse_any(input)?),
         None => name(input, what),
     }
 }
 
 /// A module's `> Using` directives and declarations.
-type Interface = (Vec<(Ident, Ident)>, Vec<Item>);
+type Interface = (Vec<(Ident, Ident)>, Vec<String>, Vec<Item>);
 
 /// `> Word`, as Catala writes module directives.
 fn peek_directive(input: ParseStream, word: &str) -> bool {
@@ -199,18 +199,29 @@ impl Parse for Program {
             let parsed = syn::parse::Parser::parse2(
                 |input: ParseStream| -> Result<Interface> {
                     let usings = parse_usings(input)?;
-                    Ok((usings, parse_items(input)?))
+                    // `> Private a b c`: names declared but not exported.
+                    let mut private = Vec::new();
+                    if peek_directive(input, "Private") {
+                        input.parse::<Token![>]>()?;
+                        kw(input, "Private")?;
+                        while input.peek(syn::token::Bracket) {
+                            let content;
+                            syn::bracketed!(content in input);
+                            private.push(Ident::parse_any(&content)?.to_string());
+                        }
+                    }
+                    Ok((usings, private, parse_items(input, &mut Vec::new())?))
                 },
                 group.stream(),
             );
             MODULES.with(|m| m.borrow_mut().in_interface = false);
-            let (usings, items) = parsed?;
+            let (usings, private, items) = parsed?;
             MODULES.with(|m| {
-                m.borrow_mut()
-                    .module_aliases
-                    .insert(name.to_string(), usings.iter().map(|(r, a)| (a.to_string(), r.to_string())).collect())
+                let mut m = m.borrow_mut();
+                m.module_aliases.insert(name.to_string(), usings.iter().map(|(r, a)| (a.to_string(), r.to_string())).collect());
+                m.private.insert(name.to_string(), private.iter().cloned().collect());
             });
-            imports.push(Import { module: name.clone(), items: crate::modules::mangle_import(name, items) });
+            imports.push(Import { module: name.clone(), items: crate::modules::mangle_import(name, items), private });
         }
         // `//!` comments: the document's preamble. Accepted and not used yet.
         doc_lines(&input.call(Attribute::parse_inner)?)?;
@@ -224,42 +235,63 @@ impl Parse for Program {
         let missing = usings.iter().map(|(real, _)| real).find(|real| !raw_interfaces.iter().any(|(n, _)| n == *real)).cloned();
         if missing.is_some() {
             input.parse::<proc_macro2::TokenStream>()?;
-            return Ok(Program { items: Vec::new(), module, usings, imports, interfaces, missing });
+            return Ok(Program { items: Vec::new(), module, usings, imports, interfaces, missing, public: Vec::new() });
         }
         MODULES.with(|m| m.borrow_mut().aliases = usings.iter().map(|(r, a)| (a.to_string(), r.to_string())).collect());
-        let items = parse_items(input)?;
-        Ok(Program { items, module, usings, imports, interfaces, missing })
+        let mut public = Vec::new();
+        let items = parse_items(input, &mut public)?;
+        Ok(Program { items, module, usings, imports, interfaces, missing, public })
     }
 }
 
-fn parse_items(input: ParseStream) -> Result<Vec<Item>> {
-    {
-        let mut items = Vec::new();
-        while !input.is_empty() {
-            let docs = doc_lines(&input.call(Attribute::parse_outer)?)?;
-            if peek_kw(input, "declaration") {
-                kw(input, "declaration")?;
-                if peek_kw(input, "structure") {
-                    items.push(Item::Structure(parse_structure(input, docs)?));
-                } else if peek_kw(input, "enumeration") {
-                    items.push(Item::Enumeration(parse_enumeration(input, docs)?));
-                } else if peek_kw(input, "scope") {
-                    items.push(Item::ScopeDecl(parse_scope_decl(input, docs)?));
-                } else if input.cursor().ident().is_some() {
-                    items.push(Item::TopDef(parse_topdef(input, docs)?));
-                } else {
-                    return Err(input.error(
-                        "expected `structure`, `enumeration`, `scope` or the name of a top-level definition after `declaration`",
-                    ));
-                }
-            } else if peek_kw(input, "scope") {
-                items.push(Item::ScopeBlock(parse_scope_block(input, docs)?));
-            } else {
-                return Err(input.error("expected `declaration` or `scope`"));
-            }
-        }
-        Ok(items)
+/// The name an item declares, if any.
+pub fn declared_name(item: &Item) -> Option<&Ident> {
+    match item {
+        Item::Structure(s) => Some(&s.name),
+        Item::Enumeration(e) => Some(&e.name),
+        Item::ScopeDecl(d) => Some(&d.name),
+        Item::TopDef(t) => Some(&t.name),
+        Item::ScopeBlock(_) => None,
     }
+}
+
+/// Items, and in `public` the names declared inside `metadata { ... }`:
+/// Catala's ```catala-metadata blocks, the part of a module others can use.
+fn parse_items(input: ParseStream, public: &mut Vec<String>) -> Result<Vec<Item>> {
+    let mut items = Vec::new();
+    while !input.is_empty() {
+        if peek_kw(input, "metadata") && input.peek2(syn::token::Brace) {
+            kw(input, "metadata")?;
+            let content;
+            syn::braced!(content in input);
+            let inner = parse_items(&content, public)?;
+            public.extend(inner.iter().filter_map(declared_name).map(|n| n.to_string()));
+            items.extend(inner);
+            continue;
+        }
+        let docs = doc_lines(&input.call(Attribute::parse_outer)?)?;
+        if peek_kw(input, "declaration") {
+            kw(input, "declaration")?;
+            if peek_kw(input, "structure") {
+                items.push(Item::Structure(parse_structure(input, docs)?));
+            } else if peek_kw(input, "enumeration") {
+                items.push(Item::Enumeration(parse_enumeration(input, docs)?));
+            } else if peek_kw(input, "scope") {
+                items.push(Item::ScopeDecl(parse_scope_decl(input, docs)?));
+            } else if input.cursor().ident().is_some() {
+                items.push(Item::TopDef(parse_topdef(input, docs)?));
+            } else {
+                return Err(input.error(
+                    "expected `structure`, `enumeration`, `scope` or the name of a top-level definition after `declaration`",
+                ));
+            }
+        } else if peek_kw(input, "scope") {
+            items.push(Item::ScopeBlock(parse_scope_block(input, docs)?));
+        } else {
+            return Err(input.error("expected `declaration`, `scope` or `metadata { ... }`"));
+        }
+    }
+    Ok(items)
 }
 
 fn parse_type(input: ParseStream) -> Result<Type> {
@@ -345,9 +377,15 @@ fn parse_topdef(input: ParseStream, docs: Vec<String>) -> Result<TopDef> {
     }
     kw(input, "content")?;
     let ty = parse_content(input)?;
+    // `declaration x content t` alone: a signature, defined elsewhere in the
+    // block (Catala puts it in the metadata to export only the signature).
+    if !peek_kw(input, "equals") {
+        let span = name.span();
+        return Ok(TopDef { docs, name, ty, body: Expr::Impossible(span, None), signature: true });
+    }
     kw(input, "equals")?;
     let body = parse_expr(input)?;
-    Ok(TopDef { docs, name, ty, body })
+    Ok(TopDef { docs, name, ty, body, signature: false })
 }
 
 fn parse_structure(input: ParseStream, docs: Vec<String>) -> Result<StructDecl> {
@@ -399,7 +437,7 @@ fn constructor_name(input: ParseStream) -> Result<Ident> {
 /// `Case` or `Enum.Case`.
 fn parse_constructor(input: ParseStream) -> Result<Constructor> {
     if let Some(module) = module_prefix(input)? {
-        let enumeration = crate::modules::mangle(&module, &constructor_name(input)?);
+        let enumeration = crate::modules::mangle_public(&module, &constructor_name(input)?)?;
         input.parse::<Token![.]>()?;
         return Ok(Constructor { enumeration: Some(enumeration), case: constructor_name(input)? });
     }
