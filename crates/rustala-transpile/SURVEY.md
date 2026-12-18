@@ -38,14 +38,16 @@ left is a bug or a construct it does not detect.
 ## What fails, with externals
 
 Since the main run above, a field qualified by a scope's name (`x.Scope.f`,
-for the scope's output structure) compiles: 8 of the 10 `aides_logement`
-programs now do, and catala-examples gives 54 of 59, with 114 of 114 test
-scopes passing. What is left, by programs each would unblock. `rustala!` stops at its first error, so a fix
-may uncover more behind it, above all in the 28,000-line `aides_logement`.
+for the scope's output structure) compiles (PR 44), and an unqualified
+constructor is looked up first in the modules a program names in `> Using`,
+before those they use: all 10 `aides_logement` programs compile.
+catala-examples gives 56 of 59, with 119 of 119 test scopes passing, and
+Catala's tests 171 of 178, with 190 of 190. What is left, by programs each
+would unblock. `rustala!` stops at its first error, so a fix may uncover
+more behind it.
 
 | Programs | Cause | Programs failing |
 |---|---|---|
-| 3 | A constructor that two enumerations define, chosen by its expected type (a structure field's type, a match's subject) | `aides_logement` (2: `SituationObligationScolaire` in both `Allocations_familiales` and `Prestations_familiales`), probably `name_resolution/good/ambiguous_constr` (its two enumerations come from a module and its sub-module; not checked against Catala's resolution rules) |
 | 3 | French standard library names of `Period`: its fields `début`/`fin`, the type `Période` | `asp/bcae7` (2), `json/good/alltypes_fr` |
 | 2 | The transpiler writes `#[json = ...]` as a comment instead of emitting it | `modules/good/text_use`, `text_dict_use` |
 | 2 | `code_location` and implicit position arguments: mismatched types | `attributes/good/implicit_pos`, `json/good/locations` |

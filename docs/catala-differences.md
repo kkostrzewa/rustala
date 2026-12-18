@@ -173,9 +173,13 @@ such as unknown or duplicate constructors and missing match cases (in
   external` is a Rust type that implements `Clone`, `Debug`, `PartialEq`,
   `Equal` and `Compare` ([#26](https://github.com/kkostrzewa/rustala/pull/26)).
 - **Constructor resolution** follows Catala's `get_possible_c_uids`: the
-  program's own enumerations first, then used modules', then the standard
-  library's. A case name shared by two used modules, and by none of the
-  program's own enumerations, is ambiguous ([#34](https://github.com/kkostrzewa/rustala/pull/34)).
+  program's own enumerations first, then those of the modules it names in
+  `> Using`, then those of modules loaded only because a used module uses
+  them, then the standard library's. A case name shared by two modules of
+  the same rank, and by none of the program's own enumerations, is
+  ambiguous ([#34](https://github.com/kkostrzewa/rustala/pull/34)). Like
+  Catala, `rustala!` does not use the type a constructor is expected to
+  have to choose its enumeration.
 - **Scope conditions** (`scope S under condition c:`) follow Catala's
   desugaring: each definition gets `c and` its own condition, and each
   assertion becomes `if c then ... else true` ([#31](https://github.com/kkostrzewa/rustala/pull/31)).
