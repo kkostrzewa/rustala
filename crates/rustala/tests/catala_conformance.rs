@@ -4846,3 +4846,182 @@ mod trace_bit_of_everything {
         assert!(out.res.a_A);
     }
 }
+
+/// tests/attributes/good/debug_print.catala_en. Rustala ignores `#[debug.print]`.
+mod attributes_debug_print {
+    use super::*;
+    rustala! {
+      declaration scope A:
+        output w content integer
+        output x content integer
+        output y content integer
+        output z content decimal
+
+      scope A:
+        definition w equals #[debug.print] 4 - 2 - 2
+        definition x equals 4 - #[debug.print = "value of x"] (2 - 2)
+        definition y equals 4 - #[debug.print] 2 - -2
+        definition z equals 200 / 2 * 4.0 - 50.0 / - (5.0 - #[debug.print] 20 / 2)
+    }
+
+    #[test]
+    fn catala() {
+        let out = a(&AIn {}).unwrap();
+        assert_eq!((out.w, out.x, out.y), (0.into(), 4.into(), 4.into()));
+        assert_eq!(out.z, "390.0".parse().unwrap());
+    }
+}
+
+/// tests/attributes/good/parser_conflict.catala_en
+mod attributes_parser_conflict {
+    use super::*;
+    rustala! {
+      declaration scope S:
+        output x content integer
+        output y content integer
+
+      scope S:
+        definition x equals #[attr_exp] 33
+        #[attr_def]
+        definition y equals 44
+
+      declaration enumeration E:
+        #[attr.field] -- Constr
+
+      #[attr.enumdecl]
+      declaration enumeration F:
+        -- Foo
+    }
+
+    #[test]
+    fn catala() {
+        let out = s(&SIn {}).unwrap();
+        assert_eq!((out.x, out.y), (33.into(), 44.into()));
+        let _ = (E::Constr, F::Foo);
+    }
+}
+
+/// tests/attributes/good/java_doc.catala_en, `##` comments as `///` and `#`
+/// as `//`. Catala's test checks the Java backend's output; this runs it.
+mod attributes_java_doc {
+    use super::*;
+    rustala! {
+      /// A very complex enumeration such that:
+      /// small line
+      /// another small line
+      /// Nunc eleifend leo vitae magna. In id erat non orci commodo lobortis.
+      /// Sed diam. Praesent fermentum tempor tellus. Nullam tempus.
+      /// Phasellus purus. Pellentesque tristique imperdiet tortor. Nam euismod tellus id erat.
+      declaration enumeration E:
+        /// Case A
+        -- A
+        /// Case B
+        -- B content integer
+
+      /// A not-so-much complex structure
+      declaration structure S:
+        /// Contains something
+        data x1 content integer
+        #[doc="Contains something else"]
+        data x2 content integer
+
+      /// A structure following another one,
+      // something irrelevant
+      /// documented with comments
+      #[doc="and an attribute"]
+      declaration structure U:
+        /// Contains an integer
+        data y content integer
+
+      /// A simple scope named T
+      declaration scope T:
+        /// An integer input
+        input x content integer
+        /// An enum input
+        // something irrelevant
+        /// named e
+        input e content E
+        /// A context variable
+        context c content integer
+        /// An internal variable
+        internal i content integer
+
+        /// The computation result in a struct
+        output s content S
+        /// Another result, in a struct documented with an attribute
+        output u content U
+
+      scope T:
+        definition c equals 0
+        definition i equals 0
+        definition s equals
+          S { -- x1: x -- x2: match e with pattern -- A : c + i -- B content x : x }
+        definition u equals U { -- y: x }
+    }
+
+    #[test]
+    fn catala() {
+        let out = t(&TIn { x: 3.into(), e: E::A, c: None }).unwrap();
+        assert_eq!(out.s, S { x1: 3.into(), x2: 0.into() });
+        assert_eq!(out.u, U { y: 3.into() });
+        assert_eq!(t(&TIn { x: 3.into(), e: E::B(7.into()), c: None }).unwrap().s.x2, 7.into());
+    }
+}
+
+/// tests/attributes/good/simple.catala_en, with scope blocks added. Its
+/// multi-line attribute string has escapes Rust's lexer rejects (`\ `);
+/// here it is a valid Rust string.
+mod attributes_simple {
+    use super::*;
+    rustala! {
+      #[passthrough.attr = "Referring to the scope declaration"]
+      declaration scope S:
+        context output bla content integer
+        output x content money
+        #[passthrough.attr.unit]
+        #[passthrough.a]
+        output o content money
+        #[passthrough.attr.expr = false]
+        #[passthrough.attr.multi = "string"]
+        output o2 content (money, #[passthrough.attr.typ] integer)
+
+      #[passthrough.struct.attribute]
+      declaration scope S2:
+        output x content integer
+
+      declaration structure Str:
+        #[passthrough.field.lbl = "psst"]
+        data fld content #[passthrough.typ] integer
+        data fld2 content #[passthrough.
+      attributes.can
+      =
+      "be multi- \
+                \\  \"line\"
+      as well"
+      ] (integer, date)
+
+      #[passthrough.enum00]
+      #[passthrough.this.is_an = Enum]
+      declaration enumeration Enu:
+        -- Foo
+        #[passthrough.constructor = "Bar"]
+        -- Bar
+
+      // Catala's test only translates the declarations; Rustala rejects
+      // outputs that are never defined, so these scopes define them.
+      scope S:
+        definition bla equals 1
+        definition x equals $1
+        definition o equals #[passthrough.expr] $2
+        definition o2 equals ($3, 4)
+
+      scope S2:
+        definition x equals 5
+    }
+
+    #[test]
+    fn catala() {
+        // Catala's test only checks that the attributes parse.
+        let _ = (Str { fld: 1.into(), fld2: (2.into(), date("2020-01-01")) }, Enu::Foo, Enu::Bar);
+    }
+}

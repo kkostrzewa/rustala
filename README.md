@@ -188,8 +188,13 @@ These follow Catala and are checked against Catala's own tests
   are computed; the first that does not hold is the scope's error (Catala
   reports all of them). A variable read by an assertion is computed, so it
   must be defined. `assertion e in body` checks `e` before evaluating `body`.
-  Other attributes, and `#[error.message]` before a definition, are ignored,
-  as Catala does (with a warning).
+  Catala attributes (`#[a.b]`, `#[a.b = value]`) are accepted wherever
+  Catala accepts them: before declarations, fields, cases, scope variables,
+  definitions, types and expressions. `#[doc = "..."]` on a declaration joins
+  its `///` docs; the others, `#[debug.print]` included, and
+  `#[error.message]` anywhere but an assertion or `impossible` are ignored,
+  as Catala does (with a warning). Docs on fields, cases and scope variables
+  are accepted but not copied to the generated Rust yet.
 - A date is a day of the Gregorian calendar; a duration keeps its years,
   months and days apart (`1 month` is not `30 day`). `date + duration` adds
   years and months first, then days. If the years and months land on a day
